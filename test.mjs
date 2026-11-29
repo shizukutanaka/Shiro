@@ -59,6 +59,23 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(thumbed[0].thumb === 'data:image/png;base64,AAAA', 'fav thumb survives round-trip');
   ok(thumbed[1].thumb === '', 'missing thumb becomes empty string');
   ok(thumbed[2].thumb === '', 'non-string thumb becomes empty string');
+  const dupParams = L.randomParams(L.mulberry32(8));
+  const dupList = L.parseFavList(JSON.stringify([
+    { id: 'same', name: 'first', params: dupParams },
+    { id: 'same', name: 'second', params: { ...dupParams, height: 0.2 } },
+    { name: 'no-id', params: { ...dupParams, height: 0.3 } },
+  ]));
+  ok(dupList.length === 3, 'fav duplicate-id entries are preserved');
+  ok(new Set(dupList.map(f => f.id)).size === 3, 'fav duplicate and missing ids are made unique');
+  ok(dupList[0].name === 'first' && dupList[1].name === 'second' && dupList[2].name === 'no-id', 'fav unique-id repair preserves names');
+  const dupExpectedParams = [dupParams, { ...dupParams, height: 0.2 }, { ...dupParams, height: 0.3 }]
+    .map(q => JSON.stringify(L.clampParams(q)));
+  ok(dupList.every((f, i) => JSON.stringify(f.params) === dupExpectedParams[i]), 'fav unique-id repair preserves params');
+  const uniqueIds = L.parseFavList(JSON.stringify([
+    { id: 'alpha', name: 'a', params: dupParams },
+    { id: 'beta', name: 'b', params: dupParams },
+  ]));
+  ok(uniqueIds[0].id === 'alpha' && uniqueIds[1].id === 'beta', 'already-unique fav ids are unchanged');
 }
 
 // share link round-trip
