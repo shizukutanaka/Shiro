@@ -86,8 +86,21 @@ const ShiroLib = (() => {
   function parseFavList(json) {
     const arr = JSON.parse(json);
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
-    return arr.filter(o => o && typeof o.name === 'string' && o.params)
+    const list = arr.filter(o => o && typeof o.name === 'string' && o.params)
       .map(o => ({ id: String(o.id || ''), name: o.name.slice(0, 60), params: clampParams(o.params), thumb: typeof o.thumb === 'string' ? o.thumb : '' }));
+    const originalIds = new Set(list.map(f => f.id).filter(Boolean));
+    const used = new Set();
+    let generated = 0;
+    return list.map(f => {
+      let id = f.id;
+      if (!id || used.has(id)) {
+        do { id = 'fav' + (generated++).toString(36); }
+        while (originalIds.has(id) || used.has(id));
+      }
+      used.add(id);
+      f.id = id;
+      return f;
+    });
   }
 
   // ---------- share link ----------
@@ -1191,7 +1204,11 @@ if (typeof document !== 'undefined') (() => {
     const f = e.target.files[0]; if (!f) return;
     f.text().then(txt => {
       const list = L.parseFavList(txt);
-      for (const it of list) it.id = it.id || 'f' + Math.random().toString(36).slice(2);
+      const used = new Set(state.favs.map(x => x.id));
+      for (const it of list) {
+        do { it.id = 'f' + Math.random().toString(36).slice(2); } while (used.has(it.id));
+        used.add(it.id);
+      }
       state.favs = state.favs.concat(list);
       saveFavs(); renderFavs(); err('');
     }).catch(() => err('お気に入りファイルを読み込めませんでした'));
