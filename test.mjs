@@ -59,6 +59,15 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(thumbed[0].thumb === 'data:image/png;base64,AAAA', 'fav thumb survives round-trip');
   ok(thumbed[1].thumb === '', 'missing thumb becomes empty string');
   ok(thumbed[2].thumb === '', 'non-string thumb becomes empty string');
+  const validThumb = 'data:image/jpeg;base64,' + 'A'.repeat(1024);
+  const guardedThumbs = L.parseFavList(JSON.stringify([
+    { name: 'external', params: p, thumb: 'https://example.test/thumb.jpg' },
+    { name: 'oversize', params: p, thumb: 'data:image/jpeg;base64,' + 'A'.repeat(65536) },
+    { name: 'valid', params: p, thumb: validThumb },
+  ]));
+  ok(guardedThumbs[0].thumb === '', 'external fav thumb URL is dropped');
+  ok(guardedThumbs[1].thumb === '', 'oversize fav thumb data URL is dropped');
+  ok(guardedThumbs[2].thumb === validThumb, 'valid fav thumb data URL is preserved');
   const dupParams = L.randomParams(L.mulberry32(8));
   const dupList = L.parseFavList(JSON.stringify([
     { id: 'same', name: 'first', params: dupParams },

@@ -74,6 +74,9 @@ const ShiroLib = (() => {
   }
 
   // ---------- favorites ----------
+  // 正規のサムネイルは 110x62 JPEG の data URL で通常1万字未満。
+  // 十分な余裕を残しつつ、保存領域を圧迫する過大な文字列は捨てる。
+  const FAV_THUMB_MAX_LENGTH = 65536;
   function serializePreset(name, params) {
     return JSON.stringify({ v: 1, name: String(name || '').slice(0, 60), params: clampParams(params) });
   }
@@ -87,7 +90,10 @@ const ShiroLib = (() => {
     const arr = JSON.parse(json);
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
     const list = arr.filter(o => o && typeof o.name === 'string' && o.params)
-      .map(o => ({ id: String(o.id || ''), name: o.name.slice(0, 60), params: clampParams(o.params), thumb: typeof o.thumb === 'string' ? o.thumb : '' }));
+      .map(o => ({
+        id: String(o.id || ''), name: o.name.slice(0, 60), params: clampParams(o.params),
+        thumb: typeof o.thumb === 'string' && o.thumb.startsWith('data:image/') && o.thumb.length <= FAV_THUMB_MAX_LENGTH ? o.thumb : '',
+      }));
     const originalIds = new Set(list.map(f => f.id).filter(Boolean));
     const used = new Set();
     let generated = 0;
