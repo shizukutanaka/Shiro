@@ -363,6 +363,16 @@ const pngChunkList = buf => {
     ok(registry.get('shared-banner').style.display === '', 'share boot shows recipient banner');
   }
 
+  // localStorage 由来のシェーダー状態も共有リンクと同じ範囲ルールに従う:
+  // 範囲外はプリセットの [min,max] へ、非数値は既定値へ正規化されて再保存される。
+  {
+    const initial = JSON.stringify({ id: 'aurora', params: [999, -5, 'x'], playing: true, speed: 1 });
+    const { registry, store } = boot({ 'shiro.shader.v1': initial });
+    registry.get('btn-shader-play').listeners.click[0]();
+    const saved = JSON.parse(store.get('shiro.shader.v1'));
+    ok(JSON.stringify(saved.params) === JSON.stringify([6, 0.2, 0.4]), 'stored shader params are clamped on boot');
+  }
+
   // 壊れた共有リンク: エラーは出すが、通常起動して描画できる
   {
     const { registry, raf } = boot({}, { hash: '#s=!!!broken' });
