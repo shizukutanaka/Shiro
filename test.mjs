@@ -343,6 +343,21 @@ const pngChunkList = buf => {
     ok(second.registry.get('fav-bar').children.length === 1, 'saved favorite survives reboot');
   }
 
+  // 読み込みで既存一覧と結合しても、保存総量を抑える件数上限は保たれる
+  {
+    const p = L.defaultParams();
+    const existing = Array.from({ length: 200 }, (_, i) => ({ id: `existing-${i}`, name: `既存${i}`, params: p, thumb: '' }));
+    const imported = JSON.stringify([{ id: 'imported-new', name: '読み込み', params: p, thumb: '' }]);
+    const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) });
+    registry.get('fav-file').listeners.change[0]({
+      target: { files: [{ text: async () => imported }], value: 'x' },
+    });
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('fav-bar').children.length === 200, 'imported favorites keep the total count cap');
+    ok(JSON.parse(store.get('shiro.favs.v1')).length === 200, 'persisted favorites keep the total count cap');
+    ok(JSON.parse(store.get('shiro.favs.v1'))[0].name === '既存0', 'favorite import cap keeps existing entries first');
+  }
+
   // 保存後にスライダーを動かしても、お気に入りは保存時点の値へ戻す
   {
     const { registry } = boot();

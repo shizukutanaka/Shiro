@@ -692,7 +692,7 @@ void main(){
   return {
     clamp01, lerp, mulberry32, strSeed, ANIMS, FITS, NUM_KEYS, SLIDERS,
     defaultParams, clampParams, randomParams,
-    serializePreset, parsePreset, parseFavList,
+    serializePreset, parsePreset, parseFavList, FAV_LIST_MAX,
     SHARE_FRAGMENT_MAX_LENGTH, SHARE_URL_MAX_LENGTH,
     clampShaderState, buildShareJson, parseShareJson, encodeShareLink, decodeShareLink,
     crc32, embedWorkInPng, extractWorkFromPng,
@@ -1222,7 +1222,7 @@ if (typeof document !== 'undefined') (() => {
         do { it.id = 'f' + Math.random().toString(36).slice(2); } while (used.has(it.id));
         used.add(it.id);
       }
-      state.favs = state.favs.concat(list);
+      state.favs = state.favs.concat(list).slice(0, L.FAV_LIST_MAX);
       saveFavs(); renderFavs(); err('');
     }).catch(() => err('お気に入りファイルを読み込めませんでした'));
     e.target.value = '';
