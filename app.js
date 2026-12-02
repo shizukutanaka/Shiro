@@ -77,6 +77,8 @@ const ShiroLib = (() => {
   // 正規のサムネイルは 110x62 JPEG の data URL で通常1万字未満。
   // 十分な余裕を残しつつ、保存領域を圧迫する過大な文字列は捨てる。
   const FAV_THUMB_MAX_LENGTH = 65536;
+  // 1件あたりのサムネイル上限だけでは保存総量が無制限になるため、件数にも上限を置く。
+  const FAV_LIST_MAX = 200;
   function serializePreset(name, params) {
     return JSON.stringify({ v: 1, name: String(name || '').slice(0, 60), params: clampParams(params) });
   }
@@ -97,7 +99,7 @@ const ShiroLib = (() => {
     const originalIds = new Set(list.map(f => f.id).filter(Boolean));
     const used = new Set();
     let generated = 0;
-    return list.map(f => {
+    const unique = list.map(f => {
       let id = f.id;
       if (!id || used.has(id)) {
         do { id = 'fav' + (generated++).toString(36); }
@@ -107,6 +109,7 @@ const ShiroLib = (() => {
       f.id = id;
       return f;
     });
+    return unique.slice(0, FAV_LIST_MAX);
   }
 
   // ---------- share link ----------

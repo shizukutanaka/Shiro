@@ -85,6 +85,14 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
     { id: 'beta', name: 'b', params: dupParams },
   ]));
   ok(uniqueIds[0].id === 'alpha' && uniqueIds[1].id === 'beta', 'already-unique fav ids are unchanged');
+  const overCap = L.parseFavList(JSON.stringify(Array.from({ length: 250 }, (_, i) => ({
+    id: i === 0 ? 'first' : (i % 10 === 0 ? 'dup' : ''),
+    name: i === 0 ? 'keep-first' : `fav-${i}`,
+    params: p,
+  }))));
+  ok(overCap.length === 200, 'fav list is capped at 200 entries');
+  ok(overCap[0].id === 'first' && overCap[0].name === 'keep-first', 'fav list cap keeps the first entry');
+  ok(new Set(overCap.map(f => f.id)).size === overCap.length, 'fav list cap keeps ids unique');
 }
 
 // share link round-trip
