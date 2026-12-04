@@ -358,6 +358,19 @@ const pngChunkList = buf => {
     ok(JSON.parse(store.get('shiro.favs.v1'))[0].name === '既存0', 'favorite import cap keeps existing entries first');
   }
 
+  {
+    const p = L.defaultParams();
+    const existing = Array.from({ length: 200 }, (_, i) => ({ id: `existing-${i}`, name: `既存${i}`, params: p, thumb: '' }));
+    const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) });
+    registry.get('btn-fav').listeners.click[0]();
+    registry.get('fav-name').value = '追加できない';
+    registry.get('fav-form').listeners.submit[0]({ preventDefault() {} });
+    await new Promise(r => setTimeout(r, 0));
+    ok(JSON.parse(store.get('shiro.favs.v1')).length === 200, 'favorite add keeps persisted count at cap');
+    ok(registry.get('fav-bar').children.length === 200, 'favorite add keeps rendered count at cap');
+    ok(registry.get('err').textContent.includes('200'), 'favorite add at cap explains the limit');
+  }
+
   // 保存後にスライダーを動かしても、お気に入りは保存時点の値へ戻す
   {
     const { registry } = boot();

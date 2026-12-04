@@ -1206,6 +1206,10 @@ if (typeof document !== 'undefined') (() => {
   });
   $('btn-fav').addEventListener('click', async () => {
     if (favNameDone) return;
+    if (state.favs.length >= L.FAV_LIST_MAX) {
+      err(`お気に入りは最大${L.FAV_LIST_MAX}件までです。不要なものを削除してから追加してください。`);
+      return;
+    }
     const name = await askFavName('モデル ' + (state.favs.length + 1));
     if (name === null) return;
     state.favs.push({ id: 'f' + Date.now().toString(36), name: name || '無題', params: L.clampParams(state.params), thumb: thumb() });
