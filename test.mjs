@@ -409,6 +409,24 @@ const pngChunkList = buf => {
     ok(JSON.stringify(saved.params) === JSON.stringify([6, 0.2, 0.4]), 'stored shader params are clamped on boot');
   }
 
+  // preset が見つからない保存値では [min,max] が存在しないため、params は保持しない。
+  // 1e999 は JSON.parse で Infinity になるため、JSON.stringify では作れない入力を文字列で用意する。
+  {
+    const initial = '{"id":"bogus","params":[1e999,-1e999,1000000000,999,0,0,0,1],"playing":true,"speed":1}';
+    const { registry, store } = boot({ 'shiro.shader.v1': initial });
+    registry.get('btn-shader-play').listeners.click[0]();
+    const saved = JSON.parse(store.get('shiro.shader.v1'));
+    ok(JSON.stringify(saved.params) === JSON.stringify([]), 'stored shader params are dropped for unknown shader id');
+  }
+
+  {
+    const initial = '{"id":"","params":[1000000000,999,0,0,0,0,0,0],"playing":true,"speed":1}';
+    const { registry, store } = boot({ 'shiro.shader.v1': initial });
+    registry.get('btn-shader-play').listeners.click[0]();
+    const saved = JSON.parse(store.get('shiro.shader.v1'));
+    ok(JSON.stringify(saved.params) === JSON.stringify([]), 'stored shader params are dropped when no shader is selected');
+  }
+
   // 壊れた共有リンク: エラーは出すが、通常起動して描画できる
   {
     const { registry, raf } = boot({}, { hash: '#s=!!!broken' });
