@@ -757,7 +757,7 @@ if (typeof document !== 'undefined') (() => {
       if (Array.isArray(o.params))
         d.params = preset
           ? L.clampShaderState({ id: o.id, params: o.params }).params
-          : o.params.slice(0, 8).map(v => +v || 0);
+          : [];
       if (typeof o.playing === 'boolean') d.playing = o.playing;
       if (Number.isFinite(o.speed)) d.speed = Math.min(3, Math.max(0, o.speed));
     } catch { /* 壊れた保存値は既定に落とす（背景は本体機能ではないため） */ }
