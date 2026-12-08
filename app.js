@@ -91,9 +91,9 @@ const ShiroLib = (() => {
   function parseFavList(json) {
     const arr = JSON.parse(json);
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
-    const list = arr.filter(o => o && typeof o.name === 'string' && o.params)
+    const list = arr.filter(o => o && typeof o.name === 'string' && o.params && typeof o.params === 'object' && !Array.isArray(o.params))
       .map(o => ({
-        id: String(o.id || ''), name: o.name.slice(0, 60), params: clampParams(o.params),
+        id: typeof o.id === 'string' ? o.id : '', name: o.name.slice(0, 60), params: clampParams(o.params),
         thumb: typeof o.thumb === 'string' && o.thumb.startsWith('data:image/') && o.thumb.length <= FAV_THUMB_MAX_LENGTH ? o.thumb : '',
       }));
     const originalIds = new Set(list.map(f => f.id).filter(Boolean));

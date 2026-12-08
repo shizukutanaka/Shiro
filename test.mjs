@@ -85,6 +85,21 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
     { id: 'beta', name: 'b', params: dupParams },
   ]));
   ok(uniqueIds[0].id === 'alpha' && uniqueIds[1].id === 'beta', 'already-unique fav ids are unchanged');
+  const badParamsList = L.parseFavList(JSON.stringify([
+    { name: 'string-params', params: 'evil' },
+    { name: 'array-params', params: [1, 2] },
+    { name: 'number-params', params: 7 },
+    { name: 'boolean-params', params: true },
+    { name: 'valid', params: p },
+  ]));
+  ok(badParamsList.length === 1 && badParamsList[0].name === 'valid', 'fav entries with non-object params are dropped');
+  const objectIdList = L.parseFavList(JSON.stringify([
+    { id: { nested: true }, name: 'object-id', params: p },
+  ]));
+  ok(objectIdList[0].id !== '[object Object]' && /^fav[0-9a-z]+$/.test(objectIdList[0].id), 'non-string fav id becomes a generated id');
+  const validFavThumb = 'data:image/png;base64,AAAA';
+  const validFav = L.parseFavList(JSON.stringify([{ id: 'kept', name: 'valid fav', params: p, thumb: validFavThumb }]))[0];
+  ok(validFav.id === 'kept' && validFav.name === 'valid fav' && validFav.thumb === validFavThumb && JSON.stringify(validFav.params) === JSON.stringify(p), 'valid fav entry is accepted unchanged');
   const overCap = L.parseFavList(JSON.stringify(Array.from({ length: 250 }, (_, i) => ({
     id: i === 0 ? 'first' : (i % 10 === 0 ? 'dup' : ''),
     name: i === 0 ? 'keep-first' : `fav-${i}`,
