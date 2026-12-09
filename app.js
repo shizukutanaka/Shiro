@@ -135,9 +135,17 @@ const ShiroLib = (() => {
   // シェーダー状態を共有リンク用に検証・正規化する。
   // リンクは他者から届く入力なので、localStorage の自己保存値より厳しく扱う:
   // id はプリセットの許可リスト、パラメーターは各プリセットの範囲内に収める。
+  // ただし厳しさの対象は「値」であって「形」ではない。背景シェーダーは
+  // 本体機能ではない装飾なので、認識できない指定は例外にせず「シェーダー
+  // なし」の既定へ落とす（未知の id・型違い・欠落と同じ扱い。新版で増えた
+  // プリセットのリンクを旧版で開いても作品自体は表示されるための受け皿）。
+  // 配列もこの方針で既定へ落とす: typeof では 'object' になり素通りする
+  // ため、ここで明示的に弾いて意図を固定する。対して作品 params 本体は
+  // parsePreset 側で配列・非オブジェクトを拒否する（黙って既定化すると
+  // 他者の作品の中身が化けるため、装飾とは線引きが違う）。
   function clampShaderState(o) {
     const d = { id: '', paletteIdx: 0, params: [], playing: true, speed: 1 };
-    if (!o || typeof o !== 'object') return d;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return d;
     const preset = SHADER_PRESETS.find(p => p.id === o.id);
     if (!preset) return d;
     d.id = preset.id;
