@@ -476,6 +476,59 @@ const pngChunkList = buf => {
     ok(JSON.stringify(saved.params) === JSON.stringify([]), 'stored shader params are dropped when no shader is selected');
   }
 
+  // 保存値の形そのものが壊れている場合: loadShaderState が正規の形とするのは
+  // {id, paletteIdx, params, playing, speed} の平オブジェクトだけ。それ以外
+  // （配列・文字列・数値・真偽値）は clampShaderState と同じく装飾として
+  // 既定へ落とす。フィールド単位の型違いも各フィールドの既定に戻る。
+  // 復元結果は起動直後の UI 反映（syncShaderUI）と再保存値で観測する。
+  {
+    const restored = (initial) => {
+      const { registry, store } = boot({ 'shiro.shader.v1': initial });
+      return {
+        id: registry.get('sel-shader').value,
+        speed: registry.get('shader-speed').value,
+        playing: registry.get('btn-shader-play').textContent === 'シェーダーを一時停止',
+        paletteIdx: [...registry.get('shader-palettes').children].findIndex(x => x.classList.contains('sel')),
+        save: () => { registry.get('btn-shader-play').listeners.click[0](); return JSON.parse(store.get('shiro.shader.v1')); },
+      };
+    };
+    for (const [label, initial] of [
+      ['array', '[1,2,3]'],
+      ['empty array', '[]'],
+      ['string', '"aurora"'],
+      ['number', '42'],
+      ['boolean', 'true'],
+    ]) {
+      const r = restored(initial);
+      ok(r.id === '' && r.speed === 1 && r.playing === true && r.paletteIdx === 0,
+        `stored shader ${label} falls back to defaults`);
+      ok(JSON.stringify(r.save().params) === '[]', `stored shader ${label} restores no params`);
+    }
+    // フィールド単位の型違い: 各フィールドが個別に既定へ戻る
+    {
+      const r = restored(JSON.stringify({ id: 42, paletteIdx: '2', params: 'x', playing: 'yes', speed: 'fast' }));
+      ok(r.id === '' && r.paletteIdx === 0 && r.playing === true && r.speed === 1,
+        'stored shader wrong-typed fields fall back per field');
+      ok(JSON.stringify(r.save().params) === '[]', 'stored shader wrong-typed params fall back to empty');
+    }
+    // speed が JSON の 1e999（parse で Infinity）でも、有限でないため既定に戻る
+    {
+      const r = restored('{"id":"aurora","speed":1e999}');
+      ok(r.id === 'aurora' && r.speed === 1, 'stored shader infinite speed falls back to default');
+    }
+    // キーが欠けた平オブジェクトは、有効なフィールドだけが復元される
+    {
+      const r = restored(JSON.stringify({ id: 'aurora', speed: 2, paletteIdx: 2 }));
+      ok(r.id === 'aurora' && r.speed === 2 && r.paletteIdx === 2 && r.playing === true,
+        'stored shader partial object restores valid fields');
+    }
+    // 壊れた JSON は例外なく既定で起動する
+    {
+      const r = restored('{{{broken');
+      ok(r.id === '' && r.speed === 1 && r.playing === true, 'stored shader broken json falls back to defaults');
+    }
+  }
+
   // 壊れた共有リンク: エラーは出すが、通常起動して描画できる
   {
     const { registry, raf } = boot({}, { hash: '#s=!!!broken' });

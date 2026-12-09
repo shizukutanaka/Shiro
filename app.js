@@ -771,7 +771,12 @@ if (typeof document !== 'undefined') (() => {
     const d = { id: '', paletteIdx: 0, params: [], playing: true, speed: 1 };
     try {
       const o = JSON.parse(localStorage.getItem(SKEY) || 'null');
-      if (!o) return d;
+      // 正規の形は {id, paletteIdx, params, playing, speed} の平オブジェクト
+      // だけ。配列は typeof が 'object' になり素通りするため、clampShaderState
+      // と同じ明示ガードで弾く。文字列・数値・真偽値も含め、形が違う保存値は
+      // フィールド単位の型検査で偶然既定に戻ることに頼らず、ここで装飾として
+      // 既定へ落とす方針を固定する（背景は本体機能ではないため）。
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return d;
       const preset = L.SHADER_PRESETS.find(p => p.id === o.id);
       if (preset) d.id = o.id;
       if (Number.isInteger(o.paletteIdx) && o.paletteIdx >= 0 && o.paletteIdx < L.SHADER_PALETTES.length)
