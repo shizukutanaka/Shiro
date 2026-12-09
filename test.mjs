@@ -342,7 +342,17 @@ const pngChunkList = buf => {
       },
       localStorage: {
         getItem: k => (store.has(k) ? store.get(k) : null),
-        setItem: (k, v) => store.set(k, String(v)),
+        // opts.quota を渡すと、保存総量が上限を超える setItem が例外を投げる
+        // （ブラウザの保存容量不足の再現。未指定時は従来通り無制限）
+        setItem: (k, v) => {
+          v = String(v);
+          if (opts.quota !== undefined) {
+            let total = v.length;
+            for (const [key, val] of store) if (key !== k) total += val.length;
+            if (total > opts.quota) { const e = new Error('quota exceeded'); e.name = 'QuotaExceededError'; throw e; }
+          }
+          store.set(k, v);
+        },
         removeItem: k => store.delete(k),
       },
       performance: { now: () => 0 },
@@ -440,6 +450,60 @@ const pngChunkList = buf => {
     const second = boot(Object.fromEntries(first.store));
     ok(second.registry.get('err').textContent === '', 'reboot after save shows no error');
     ok(second.registry.get('fav-bar').children.length === 1, 'saved favorite survives reboot');
+  }
+
+  // 保存容量が不足して追加を保存できない場合: 変更は取り消され、画面と
+  // 保存値が一致したままになる（従来は画面にだけ残り、再起動で無言で
+  // 消えていた）。エラー表示は残る。
+  {
+    const seed = Array.from({ length: 3 }, (_, i) => ({
+      id: 'f' + i, name: 'モデル ' + i, params: L.defaultParams(), thumb: 'data:image/jpeg;base64,' + 'A'.repeat(60000),
+    }));
+    const saved = JSON.stringify(seed);
+    const quota = saved.length + 100; // 既存分は入るが追加1件の増分は入らない
+    const first = boot({ 'shiro.favs.v1': saved }, { quota });
+    first.registry.get('btn-fav').listeners.click[0]();
+    first.registry.get('fav-name').value = '入らない追加';
+    first.registry.get('fav-form').listeners.submit[0]({ preventDefault() {} });
+    await new Promise(r => setTimeout(r, 0));
+    ok(first.registry.get('err').textContent.includes('保存できませんでした'), 'quota-exceeded add surfaces the save failure');
+    ok(first.registry.get('fav-bar').children.length === 3, 'quota-exceeded add is rolled back on screen');
+    ok(JSON.parse(first.store.get('shiro.favs.v1')).length === 3, 'quota-exceeded add leaves the stored list untouched');
+    const second = boot(Object.fromEntries(first.store), { quota });
+    ok(second.registry.get('fav-bar').children.length === 3, 'reboot after quota-exceeded add shows the same list');
+    ok(second.registry.get('err').textContent === '', 'reboot after quota-exceeded add shows no error');
+  }
+
+  // 保存容量が不足して削除を保存できない場合: 削除も取り消される
+  // （従来は画面から消えたのに再起動で復活していた）
+  {
+    const seed = Array.from({ length: 5 }, (_, i) => ({
+      id: 'f' + i, name: 'モデル ' + i, params: L.defaultParams(), thumb: '',
+    }));
+    const first = boot({ 'shiro.favs.v1': JSON.stringify(seed) }, { quota: 0 });
+    const bar = first.registry.get('fav-bar');
+    bar.children[0].querySelector('.del').listeners.click[0]({ stopPropagation() {} });
+    ok(first.registry.get('err').textContent.includes('保存できませんでした'), 'quota-exceeded delete surfaces the save failure');
+    ok(first.registry.get('fav-bar').children.length === 5, 'quota-exceeded delete is rolled back on screen');
+    ok(JSON.parse(first.store.get('shiro.favs.v1')).length === 5, 'quota-exceeded delete leaves the stored list untouched');
+    const second = boot(Object.fromEntries(first.store), { quota: 0 });
+    ok(second.registry.get('fav-bar').children.length === 5, 'reboot after quota-exceeded delete shows the same list');
+  }
+
+  // 保存容量が不足して読み込み結果を保存できない場合: 結合は取り消され、
+  // 保存失敗の表示が残る（従来は err('') が失敗表示まで消していた）
+  {
+    const p = L.defaultParams();
+    const existing = [{ id: 'existing-0', name: '既存', params: p, thumb: '' }];
+    const imported = JSON.stringify([{ id: 'imported-new', name: '読み込み', params: p, thumb: '' }]);
+    const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) }, { quota: 0 });
+    registry.get('fav-file').listeners.change[0]({
+      target: { files: [{ text: async () => imported }], value: 'x' },
+    });
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('err').textContent.includes('保存できませんでした'), 'quota-exceeded import surfaces the save failure');
+    ok(registry.get('fav-bar').children.length === 1, 'quota-exceeded import is rolled back on screen');
+    ok(JSON.parse(store.get('shiro.favs.v1')).length === 1, 'quota-exceeded import leaves the stored list untouched');
   }
 
   // 読み込みで既存一覧と結合しても、保存総量を抑える件数上限は保たれる
