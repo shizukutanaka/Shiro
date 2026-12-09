@@ -1112,6 +1112,9 @@ if (typeof document !== 'undefined') (() => {
     workPngBlob().then(b => b ? download(b, 'shiro.png') : err('PNG生成に失敗')));
   $('btn-rec').addEventListener('click', () => {
     if (state.recorder) return;
+    // MediaRecorder 自体が無い環境（非セキュアコンテキスト等）では
+    // isTypeSupported の参照が例外になり、未対応の案内すら出ないため先に見る
+    if (typeof MediaRecorder === 'undefined') return err('このブラウザは動画録画に未対応です');
     const pick = L.pickMime(m => MediaRecorder.isTypeSupported(m));
     if (!pick) return err('このブラウザは動画録画に未対応です');
     // シェーダー背景があるときは合成キャンバスを録る（stage だけでは背景が写らない）
@@ -1127,16 +1130,46 @@ if (typeof document !== 'undefined') (() => {
       };
       drawComp();
     }
-    const rec = new MediaRecorder(srcCanvas.captureStream(30), { mimeType: pick.mime });
+    // 開始・録画中・停止のどの失敗でも、黙って終わらせず理由を出す。
+    // 特に start() の例外を素通しすると state.recorder が残ったままになり、
+    // 以後のクリックが全て無反応になる（成立させず理由を表示する流儀）。
+    let rec;
+    try {
+      rec = new MediaRecorder(srcCanvas.captureStream(30), { mimeType: pick.mime });
+    } catch (e) {
+      return err('録画を開始できませんでした: ' + e.message);
+    }
     const chunks = [];
-    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
+    // 終端処理は error と stop のどちらから来ても一度だけ行う
+    // （エラー後に stop イベントが続くブラウザでも二重に処理しない）。
+    let settled = false;
+    const settle = () => {
+      if (settled) return false;
+      settled = true;
       state.recorder = null;
       cancelAnimationFrame(compTimer);
-      download(new Blob(chunks, { type: pick.mime }), 'shiro.' + pick.ext);
+      clearTimeout(state.recTimer);
       $('btn-rec').textContent = '動画を保存（5秒）';
+      return true;
     };
-    state.recorder = rec; rec.start();
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onerror = e => {
+      if (!settle()) return;
+      const ex = e && e.error ? e.error : e;
+      err('録画に失敗しました' + (ex && ex.message ? ': ' + ex.message : ''));
+    };
+    rec.onstop = () => {
+      if (!settle()) return;
+      // データが無いのに空の動画ファイルを落とすと、録画できたと思い込んでしまう
+      if (!chunks.length) return err('録画データが得られませんでした');
+      download(new Blob(chunks, { type: pick.mime }), 'shiro.' + pick.ext);
+    };
+    try {
+      state.recorder = rec; rec.start();
+    } catch (e) {
+      settle();
+      return err('録画を開始できませんでした: ' + e.message);
+    }
     $('btn-rec').textContent = '録画中…';
     state.recTimer = setTimeout(() => rec.stop(), 5000);
   });
