@@ -336,7 +336,8 @@ const pngChunkList = buf => {
         toDataURL() { return 'data:image/jpeg;base64,stub'; },
         // opts.pngBlob を渡すと toBlob がその Blob を返す（PNG書き出し経路の再現）
         toBlob(cb) { cb(opts.pngBlob !== undefined ? opts.pngBlob : null); },
-        captureStream() { return {}; },
+        // opts.noCaptureStream を渡すと captureStream 自体が無い環境を再現する
+        captureStream: opts.noCaptureStream ? undefined : function () { return {}; },
         click() {}, focus() {}, select() {},
       };
       Object.defineProperty(el, 'id', {
@@ -730,9 +731,9 @@ const pngChunkList = buf => {
     ok(good.registry.get('err').textContent === '', 'png export with the work embedded shows no notice');
   }
 
-  // 動画録画: 失敗が利用者に伝わること。録画 API が無い環境・開始の例外・
-  // 録画中のエラー・データなしの停止で、黙って何も起きない／録画したつもりで
-  // 空ファイルが落ちる／ボタンが二度と反応しなくなる、という経路を固定する。
+  // 動画録画: 失敗が利用者に伝わること。録画 API が無い環境・captureStream が
+  // 無い環境・開始の例外・録画中のエラー・データなしの停止で、黙って何も起きない／
+  // 録画したつもりで空ファイルが落ちる／ボタンが二度と反応しなくなる、という経路を固定する。
   {
     const downloads = [];
     const origCreate = URL.createObjectURL, origRevoke = URL.revokeObjectURL;
@@ -779,6 +780,23 @@ const pngChunkList = buf => {
         registry.get('btn-rec').listeners.click[0]();
         ok(registry.get('err').textContent.includes('動画録画に未対応'), 'rec with no supported mime explains unsupported');
         ok(Rec.instances.length === 0, 'rec with no supported mime constructs nothing');
+      }
+      // captureStream 自体が無い環境（MediaRecorder はある旧 Safari 等）:
+      // 生成時の TypeError を拾う形だと「開始できませんでした＋ブラウザ依存の
+      // 生の文言」になり未対応と伝わらないため、先に見て未対応の案内が出て、
+      // レコーダーは作られず、固まらず再試行できる
+      {
+        const Rec = makeRecorderClass();
+        const { registry } = boot({}, { mediaRecorder: Rec, noCaptureStream: true });
+        let threw = null;
+        try { registry.get('btn-rec').listeners.click[0](); } catch (e) { threw = e; }
+        ok(!threw, 'rec click without captureStream does not throw');
+        ok(registry.get('err').textContent.includes('動画録画に未対応'), 'rec without captureStream explains unsupported');
+        ok(!registry.get('err').textContent.includes('録画を開始できませんでした'), 'rec without captureStream is not misreported as a start failure');
+        ok(Rec.instances.length === 0, 'rec without captureStream constructs nothing');
+        registry.get('btn-rec').listeners.click[0]();
+        ok(registry.get('err').textContent.includes('動画録画に未対応'), 'rec without captureStream can be retried and still explains');
+        ok(Rec.instances.length === 0, 'rec retry without captureStream still constructs nothing');
       }
       // レコーダーの生成が例外: クリックの外へ投げず、理由が出る
       {

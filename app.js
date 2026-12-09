@@ -1130,6 +1130,11 @@ if (typeof document !== 'undefined') (() => {
       };
       drawComp();
     }
+    // captureStream 自体が無い環境（MediaRecorder はある旧 Safari 等）では、
+    // 生成時の TypeError を拾う形だと「開始できませんでした」にブラウザ依存の
+    // 生の文言が付き、未対応なのか一時的な失敗なのか利用者に伝わらない。
+    // MediaRecorder の不在と同じく、先に見て未対応の案内を出す。
+    if (typeof srcCanvas.captureStream !== 'function') return err('このブラウザは動画録画に未対応です');
     // 開始・録画中・停止のどの失敗でも、黙って終わらせず理由を出す。
     // 特に start() の例外を素通しすると state.recorder が残ったままになり、
     // 以後のクリックが全て無反応になる（成立させず理由を表示する流儀）。
