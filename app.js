@@ -90,7 +90,10 @@ const ShiroLib = (() => {
   }
   function parsePreset(json) {
     const o = JSON.parse(json);
-    if (!o || o.v !== 1 || typeof o.name !== 'string' || typeof o.params !== 'object' || !o.params)
+    // params は serializePreset が書く平オブジェクトだけが正規の形。
+    // 配列は typeof が 'object' になるため素通りさせると clampParams が
+    // 既定値へ黙って変換してしまう（parseFavList の型ガードと揃える）。
+    if (!o || o.v !== 1 || typeof o.name !== 'string' || typeof o.params !== 'object' || !o.params || Array.isArray(o.params))
       throw new Error('invalid preset');
     return { name: o.name.slice(0, 60), params: clampParams(o.params) };
   }
