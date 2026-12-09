@@ -122,6 +122,17 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   const atCap = L.parseFavList(' '.repeat(L.FAV_IMPORT_MAX_LENGTH - 2) + '[]');
   ok(Array.isArray(atCap) && atCap.length === 0, 'fav import at the size cap still parses');
   ok(L.FAV_IMPORT_MAX_BYTES === L.FAV_IMPORT_MAX_LENGTH * 3, 'fav import byte cap is 3x the char cap');
+  // テキスト上限は import（外部ファイル）への防御であり、アプリ自身が
+  // 保存した値の復元には適用しない。上限内でもサムネイルが大きい一覧は
+  // テキストが上限を超えるため、stored 指定なしでは全件落ちてしまう。
+  const manyThumbs = Array.from({ length: 200 }, (_, i) => ({
+    id: 'f' + i, name: 'm' + i, params: p, thumb: 'data:image/jpeg;base64,' + 'A'.repeat(8000),
+  }));
+  const manyThumbsJson = JSON.stringify(manyThumbs);
+  ok(manyThumbsJson.length > L.FAV_IMPORT_MAX_LENGTH, 'stored fixture exceeds the import text cap');
+  throws(() => L.parseFavList(manyThumbsJson), 'oversized list text rejected without the stored flag');
+  const storedList = L.parseFavList(manyThumbsJson, { stored: true });
+  ok(storedList.length === 200, 'stored list over the import text cap restores every entry');
 }
 
 // share link round-trip
@@ -377,6 +388,45 @@ const pngChunkList = buf => {
   {
     const { registry } = boot({ 'shiro.favs.v1': '{{{broken' });
     ok(registry.get('err').textContent.includes('読み込めませんでした'), 'corrupt favs still surface an error');
+  }
+
+  // 保存値の形違い（全体）: 配列でない保存値は parseFavList が定義する正規の
+  // 形ではないため、壊れたデータとしてエラー表示し、空の一覧で起動する
+  for (const [label, initial] of [
+    ['object', '{}'],
+    ['string', '"x"'],
+    ['number', '42'],
+    ['boolean', 'true'],
+  ]) {
+    const { registry } = boot({ 'shiro.favs.v1': initial });
+    ok(registry.get('err').textContent.includes('読み込めませんでした'), `stored favs ${label} surfaces an error`);
+    ok(registry.get('fav-bar').children.length === 0, `stored favs ${label} renders an empty bar`);
+  }
+
+  // 保存値の形違い（要素）: 壊れた要素だけが落ち、健全な要素は残る
+  {
+    const saved = JSON.stringify([
+      { id: 'good', name: '健全', params: L.defaultParams(), thumb: '' },
+      42, 'x', null, [], { name: 42, params: {} }, { name: 'no-params' }, { name: 'array-params', params: [1, 2] },
+    ]);
+    const { registry } = boot({ 'shiro.favs.v1': saved });
+    ok(registry.get('err').textContent === '', 'stored favs with broken elements show no error');
+    ok(registry.get('fav-bar').children.length === 1, 'stored favs keep only the valid element');
+  }
+
+  // 自分で保存した一覧が import 用のテキスト上限を超えても、次回起動で
+  // 全件残る（上限は外部ファイルへの防御であり、復元に適用すると正当に
+  // 保存された一覧がテキストの長さだけで全件落ちてしまう）
+  {
+    const big = Array.from({ length: 200 }, (_, i) => ({
+      id: 'f' + i, name: 'モデル ' + i, params: L.defaultParams(),
+      thumb: 'data:image/jpeg;base64,' + 'A'.repeat(8000),
+    }));
+    const saved = JSON.stringify(big);
+    ok(saved.length > L.FAV_IMPORT_MAX_LENGTH, 'stored oversized fixture exceeds the import text cap');
+    const { registry } = boot({ 'shiro.favs.v1': saved });
+    ok(registry.get('err').textContent === '', 'stored list over the import text cap shows no error');
+    ok(registry.get('fav-bar').children.length === 200, 'stored list over the import text cap restores all entries');
   }
 
   // 保存→再起動の往復: 保存したお気に入りが次の起動で読み込める

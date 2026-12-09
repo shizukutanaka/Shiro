@@ -97,8 +97,13 @@ const ShiroLib = (() => {
       throw new Error('invalid preset');
     return { name: o.name.slice(0, 60), params: clampParams(o.params) };
   }
-  function parseFavList(json) {
-    if (json != null && json.length > FAV_IMPORT_MAX_LENGTH) throw new Error('favorite list too large');
+  function parseFavList(json, opts) {
+    // テキスト全体の上限は外部ファイルの読み込み（import）に対する防御。
+    // localStorage の保存値はアプリ自身が書いたもので、件数上限と
+    // サムネイル上限で既に有界なので、opts.stored の場合は適用しない:
+    // 適用すると、上限内で正当に保存された一覧でもテキストが長いだけで
+    // 次回起動時に全件が「壊れている」として落ちてしまう。
+    if (!(opts && opts.stored) && json != null && json.length > FAV_IMPORT_MAX_LENGTH) throw new Error('favorite list too large');
     const arr = JSON.parse(json);
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
     const list = arr.filter(o => o && typeof o.name === 'string' && o.params && typeof o.params === 'object' && !Array.isArray(o.params))
@@ -1177,7 +1182,14 @@ if (typeof document !== 'undefined') (() => {
 
   // ---------- favorites ----------
   function loadFavs() {
-    try { return L.parseFavList(localStorage.getItem(FKEY) || '[]'); }
+    // 保存値の正規の形は parseFavList が定義する「お気に入りの配列」だけ。
+    // 全体が配列でない・JSON が壊れている場合は壊れた保存値として
+    // エラー表示し、空の一覧で起動する（握りつぶして直したことにしない）。
+    // 要素単位の形違い（name が文字列でない、params が平オブジェクトでない等）は
+    // parseFavList がその要素だけを落とし、健全な要素は残る。
+    // 保存値はアプリ自身が書いたものなので、import 用のテキスト上限は
+    // 適用しない（opts.stored。適用すると正当に保存された一覧が全件落ちる）。
+    try { return L.parseFavList(localStorage.getItem(FKEY) || '[]', { stored: true }); }
     catch { err('保存済みお気に入りを読み込めませんでした（データが壊れている可能性があります）'); return []; }
   }
   function saveFavs() {
