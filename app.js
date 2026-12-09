@@ -79,6 +79,12 @@ const ShiroLib = (() => {
   const FAV_THUMB_MAX_LENGTH = 65536;
   // 1件あたりのサムネイル上限だけでは保存総量が無制限になるため、件数にも上限を置く。
   const FAV_LIST_MAX = 200;
+  // 件数・サムネイルの上限は解析後の話で、巨大なファイルは JSON.parse の
+  // 時点で固まってしまう。読み込んだテキスト全体にも上限を置く。
+  const FAV_IMPORT_MAX_LENGTH = 1048576;
+  // ファイルのバイト数は文字数より多くなる（UTF-8 では最大4バイト/字）ため、
+  // 読み込み前の File.size 検査では文字数上限の3倍までを正当な範囲とする。
+  const FAV_IMPORT_MAX_BYTES = FAV_IMPORT_MAX_LENGTH * 3;
   function serializePreset(name, params) {
     return JSON.stringify({ v: 1, name: String(name || '').slice(0, 60), params: clampParams(params) });
   }
@@ -89,6 +95,7 @@ const ShiroLib = (() => {
     return { name: o.name.slice(0, 60), params: clampParams(o.params) };
   }
   function parseFavList(json) {
+    if (json != null && json.length > FAV_IMPORT_MAX_LENGTH) throw new Error('favorite list too large');
     const arr = JSON.parse(json);
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
     const list = arr.filter(o => o && typeof o.name === 'string' && o.params && typeof o.params === 'object' && !Array.isArray(o.params))
@@ -297,6 +304,9 @@ const ShiroLib = (() => {
       let k = '';
       for (let i = 0; i < head.length; i++) k += String.fromCharCode(png[c.start + i]);
       if (k !== head) continue;
+      // ペイロードが共有リンクの上限（decodeShareLink が弾く長さ）を超える場合は、
+      // 文字列を組み立てる前に弾く（巨大な tEXt チャンクで固まらないため）。
+      if (c.len - head.length > SHARE_FRAGMENT_MAX_LENGTH) throw new Error('share link too long');
       let text = '';
       for (let i = c.start + head.length; i < c.start + c.len; i++) text += String.fromCharCode(png[i]);
       const work = decodeShareLink(text);
@@ -693,6 +703,7 @@ void main(){
     clamp01, lerp, mulberry32, strSeed, ANIMS, FITS, NUM_KEYS, SLIDERS,
     defaultParams, clampParams, randomParams,
     serializePreset, parsePreset, parseFavList, FAV_LIST_MAX,
+    FAV_IMPORT_MAX_LENGTH, FAV_IMPORT_MAX_BYTES,
     SHARE_FRAGMENT_MAX_LENGTH, SHARE_URL_MAX_LENGTH,
     clampShaderState, buildShareJson, parseShareJson, encodeShareLink, decodeShareLink,
     crc32, embedWorkInPng, extractWorkFromPng,
@@ -1219,6 +1230,7 @@ if (typeof document !== 'undefined') (() => {
     download(new Blob([JSON.stringify(state.favs, null, 1)], { type: 'application/json' }), 'shiro-favs.json'));
   $('fav-file').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
+    if (f.size > L.FAV_IMPORT_MAX_BYTES) { err('お気に入りファイルが大きすぎます'); e.target.value = ''; return; }
     f.text().then(txt => {
       const list = L.parseFavList(txt);
       const used = new Set(state.favs.map(x => x.id));
