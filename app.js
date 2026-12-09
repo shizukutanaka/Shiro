@@ -262,6 +262,12 @@ const ShiroLib = (() => {
   // 画像ビューアは未知の tEXt を無視するので、普通の PNG としてもそのまま使える。
   const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
   const PNG_WORK_KEYWORD = 'shiro';
+  // 作品PNGを開く前の File.size 上限。stage は 1280x720 固定で、アプリが
+  // 書き出す PNG は無圧縮の理論値でも約3.7MB（1280*720*4 バイト）を超えない。
+  // 十分な余裕を残しつつ、誤って選んだ巨大ファイルを arrayBuffer で
+  // 全量読み込む前に弾く（お気に入り読み込みの File.size 事前検査と同じ流儀:
+  // 読み込んだ後の検証では、読み込み自体の固まり・メモリ圧迫を防げない）。
+  const WORK_PNG_MAX_BYTES = 16 * 1024 * 1024;
   let crcTable = null;
   function crc32(bytes) {
     if (!crcTable) {
@@ -722,7 +728,7 @@ void main(){
     FAV_IMPORT_MAX_LENGTH, FAV_IMPORT_MAX_BYTES,
     SHARE_FRAGMENT_MAX_LENGTH, SHARE_URL_MAX_LENGTH,
     clampShaderState, buildShareJson, parseShareJson, encodeShareLink, decodeShareLink,
-    crc32, embedWorkInPng, extractWorkFromPng,
+    crc32, embedWorkInPng, extractWorkFromPng, WORK_PNG_MAX_BYTES,
     keyAlpha, mannequinPose, skeleton, drawMannequin,
     MIME_CANDIDATES, pickMime, registerServiceWorker,
     SHADER_PALETTES, SHADER_PRESETS, parseShaderParams, wrapShaderSource,
@@ -1379,6 +1385,9 @@ if (typeof document !== 'undefined') (() => {
   // ---------- 作品PNGを開く ----------
   $('work-file').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
+    // 巨大なファイルは arrayBuffer の読み込み自体で固まるため、読む前に
+    // File.size で弾く（お気に入り読み込みの事前検査と同じ流儀）。
+    if (f.size > L.WORK_PNG_MAX_BYTES) { err('作品PNGが大きすぎます'); e.target.value = ''; return; }
     f.arrayBuffer().then(buf => {
       const work = L.extractWorkFromPng(new Uint8Array(buf));
       if (!work) return err('この画像には Shiro の作品情報が入っていません（Shiro の「PNG保存」で書き出した PNG を選んでください）');
