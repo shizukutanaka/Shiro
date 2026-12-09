@@ -1192,9 +1192,13 @@ if (typeof document !== 'undefined') (() => {
     try { return L.parseFavList(localStorage.getItem(FKEY) || '[]', { stored: true }); }
     catch { err('保存済みお気に入りを読み込めませんでした（データが壊れている可能性があります）'); return []; }
   }
+  // 保存できなかった変更は state に残さない。残すと画面と保存値が食い違い、
+  // 次回起動で追加したはずの項目が無言で消え、削除したはずの項目が復活する。
+  // 呼び出し側は保存失敗時に変更前の state へ戻す（件数上限で追加自体を
+  // 成立させない流儀と揃える）。成否を返すのはそのため。
   function saveFavs() {
-    try { localStorage.setItem(FKEY, JSON.stringify(state.favs)); }
-    catch { err('お気に入りを保存できませんでした（ブラウザの保存容量が不足している可能性があります）'); }
+    try { localStorage.setItem(FKEY, JSON.stringify(state.favs)); return true; }
+    catch { err('お気に入りを保存できませんでした（ブラウザの保存容量が不足している可能性があります）'); return false; }
   }
   function renderFavs() {
     const bar = $('fav-bar'); bar.innerHTML = '';
@@ -1207,8 +1211,10 @@ if (typeof document !== 'undefined') (() => {
       d.addEventListener('click', () => { state.params = L.clampParams(f.params); syncUI(); });
       d.querySelector('.del').addEventListener('click', ev => {
         ev.stopPropagation();
+        const before = state.favs;
         state.favs = state.favs.filter(x => x.id !== f.id);
-        saveFavs(); renderFavs();
+        if (!saveFavs()) state.favs = before;
+        renderFavs();
       });
       bar.appendChild(d);
     }
@@ -1251,8 +1257,10 @@ if (typeof document !== 'undefined') (() => {
     }
     const name = await askFavName('モデル ' + (state.favs.length + 1));
     if (name === null) return;
-    state.favs.push({ id: 'f' + Date.now().toString(36), name: name || '無題', params: L.clampParams(state.params), thumb: thumb() });
-    saveFavs(); renderFavs();
+    const before = state.favs;
+    state.favs = before.concat({ id: 'f' + Date.now().toString(36), name: name || '無題', params: L.clampParams(state.params), thumb: thumb() });
+    if (!saveFavs()) state.favs = before;
+    renderFavs();
   });
   $('btn-fav-exp').addEventListener('click', () =>
     download(new Blob([JSON.stringify(state.favs, null, 1)], { type: 'application/json' }), 'shiro-favs.json'));
@@ -1266,8 +1274,12 @@ if (typeof document !== 'undefined') (() => {
         do { it.id = 'f' + Math.random().toString(36).slice(2); } while (used.has(it.id));
         used.add(it.id);
       }
+      const before = state.favs;
       state.favs = state.favs.concat(list).slice(0, L.FAV_LIST_MAX);
-      saveFavs(); renderFavs(); err('');
+      // 保存失敗時は変更を取り消し、失敗表示を残す（従来は err('') が
+      // 保存失敗の表示まで消して握りつぶしていた）。
+      if (!saveFavs()) state.favs = before; else err('');
+      renderFavs();
     }).catch(() => err('お気に入りファイルを読み込めませんでした'));
     e.target.value = '';
   });
