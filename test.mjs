@@ -336,6 +336,7 @@ const pngChunkList = buf => {
         toDataURL() { return 'data:image/jpeg;base64,stub'; },
         // opts.pngBlob を渡すと toBlob がその Blob を返す（PNG書き出し経路の再現）
         toBlob(cb) { cb(opts.pngBlob !== undefined ? opts.pngBlob : null); },
+        captureStream() { return {}; },
         click() {}, focus() {}, select() {},
       };
       Object.defineProperty(el, 'id', {
@@ -377,7 +378,12 @@ const pngChunkList = buf => {
       },
       performance: { now: () => 0 },
       requestAnimationFrame: cb => { bootRaf.cb = cb; return 1; },
+      cancelAnimationFrame: () => {},
       setTimeout: () => 0,
+      clearTimeout: () => {},
+      // opts.mediaRecorder を渡すとその MediaRecorder スタブで起動する
+      // （未指定時は undefined = 録画 API 自体が無い環境の再現）
+      MediaRecorder: opts.mediaRecorder,
       navigator: opts.navigator !== undefined ? opts.navigator : {},
       location: { hash: opts.hash || '', protocol: opts.protocol || '', href: 'https://example.test/index.html' + (opts.hash || '') },
       history: { replaceState: () => {} },
@@ -722,6 +728,122 @@ const pngChunkList = buf => {
     await new Promise(r => setTimeout(r, 0));
     await new Promise(r => setTimeout(r, 0));
     ok(good.registry.get('err').textContent === '', 'png export with the work embedded shows no notice');
+  }
+
+  // 動画録画: 失敗が利用者に伝わること。録画 API が無い環境・開始の例外・
+  // 録画中のエラー・データなしの停止で、黙って何も起きない／録画したつもりで
+  // 空ファイルが落ちる／ボタンが二度と反応しなくなる、という経路を固定する。
+  {
+    const downloads = [];
+    const origCreate = URL.createObjectURL, origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = b => { downloads.push(b); return 'blob:stub'; };
+    URL.revokeObjectURL = () => {};
+    const makeRecorderClass = (behavior = {}) => {
+      const instances = [];
+      class FakeRecorder {
+        constructor() {
+          instances.push(this);
+          this.state = 'inactive';
+          if (behavior.throwCtor) throw new Error('recorder construction failed');
+        }
+        static isTypeSupported() { return behavior.supported !== false; }
+        start() {
+          if (behavior.throwStart) throw new Error('recorder start failed');
+          this.state = 'recording';
+        }
+        stop() {
+          this.state = 'inactive';
+          if (behavior.giveData !== false && this.ondataavailable)
+            this.ondataavailable({ data: new Blob(['video']) });
+          if (this.onstop) this.onstop();
+        }
+        fireError(error) { if (this.onerror) this.onerror({ error }); }
+      }
+      FakeRecorder.instances = instances;
+      return FakeRecorder;
+    };
+    try {
+      // MediaRecorder 自体が無い環境（非セキュアコンテキスト等）: 例外で
+      // 終わらず、未対応の案内が出る
+      {
+        const { registry } = boot();
+        let threw = null;
+        try { registry.get('btn-rec').listeners.click[0](); } catch (e) { threw = e; }
+        ok(!threw, 'rec click without MediaRecorder does not throw');
+        ok(registry.get('err').textContent.includes('動画録画に未対応'), 'rec click without MediaRecorder explains unsupported');
+      }
+      // 対応形式が無い: 未対応の案内が出て、レコーダーは作られない
+      {
+        const Rec = makeRecorderClass({ supported: false });
+        const { registry } = boot({}, { mediaRecorder: Rec });
+        registry.get('btn-rec').listeners.click[0]();
+        ok(registry.get('err').textContent.includes('動画録画に未対応'), 'rec with no supported mime explains unsupported');
+        ok(Rec.instances.length === 0, 'rec with no supported mime constructs nothing');
+      }
+      // レコーダーの生成が例外: クリックの外へ投げず、理由が出る
+      {
+        const Rec = makeRecorderClass({ throwCtor: true });
+        const { registry } = boot({}, { mediaRecorder: Rec });
+        let threw = null;
+        try { registry.get('btn-rec').listeners.click[0](); } catch (e) { threw = e; }
+        ok(!threw, 'rec construction failure does not throw out of the click');
+        ok(registry.get('err').textContent.includes('録画を開始できませんでした'), 'rec construction failure is explained');
+      }
+      // start() が例外: 理由が出て、録画中扱いのまま固まらず再試行できる
+      {
+        const Rec = makeRecorderClass({ throwStart: true });
+        const { registry } = boot({}, { mediaRecorder: Rec });
+        let threw = null;
+        try { registry.get('btn-rec').listeners.click[0](); } catch (e) { threw = e; }
+        ok(!threw, 'rec start failure does not throw out of the click');
+        ok(registry.get('err').textContent.includes('録画を開始できませんでした'), 'rec start failure is explained');
+        registry.get('btn-rec').listeners.click[0]();
+        ok(Rec.instances.length === 2, 'rec can be retried after a start failure');
+      }
+      // 録画中のエラー: 理由が出て、ボタンが戻り、何もダウンロードされず、
+      // 後続の stop イベントでも二重に処理せず、再試行できる
+      {
+        downloads.length = 0;
+        const Rec = makeRecorderClass();
+        const { registry } = boot({}, { mediaRecorder: Rec });
+        registry.get('btn-rec').listeners.click[0]();
+        ok(registry.get('btn-rec').textContent === '録画中…', 'recording state is shown while recording');
+        Rec.instances[0].fireError(new Error('encoder failed'));
+        ok(registry.get('err').textContent.includes('録画に失敗しました'), 'recorder error is explained');
+        ok(registry.get('btn-rec').textContent === '動画を保存（5秒）', 'recorder error restores the button label');
+        ok(downloads.length === 0, 'recorder error downloads nothing');
+        Rec.instances[0].stop();
+        ok(downloads.length === 0, 'stop after error still downloads nothing');
+        ok(registry.get('err').textContent.includes('録画に失敗しました'), 'stop after error keeps the failure message');
+        registry.get('btn-rec').listeners.click[0]();
+        ok(Rec.instances.length === 2, 'rec can be retried after a recorder error');
+      }
+      // 正常な録画: データのある動画がダウンロードされ、エラーは出ない
+      {
+        downloads.length = 0;
+        const Rec = makeRecorderClass();
+        const { registry } = boot({}, { mediaRecorder: Rec });
+        registry.get('btn-rec').listeners.click[0]();
+        Rec.instances[0].stop();
+        ok(downloads.length === 1 && downloads[0].size > 0, 'successful recording downloads a non-empty video');
+        ok(registry.get('err').textContent === '', 'successful recording shows no error');
+        ok(registry.get('btn-rec').textContent === '動画を保存（5秒）', 'successful recording restores the button label');
+      }
+      // データなしで停止: 空ファイルを落とさず、得られなかったと知らせる
+      {
+        downloads.length = 0;
+        const Rec = makeRecorderClass({ giveData: false });
+        const { registry } = boot({}, { mediaRecorder: Rec });
+        registry.get('btn-rec').listeners.click[0]();
+        Rec.instances[0].stop();
+        ok(downloads.length === 0, 'recording with no data downloads no empty file');
+        ok(registry.get('err').textContent.includes('録画データが得られませんでした'), 'recording with no data is explained');
+        ok(registry.get('btn-rec').textContent === '動画を保存（5秒）', 'recording with no data restores the button label');
+      }
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   }
 
   // PWA: https 配信時の起動では Service Worker が登録され、file:// では登録されない
