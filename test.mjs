@@ -242,6 +242,10 @@ const pngChunkList = buf => {
   bigChunk.writeUInt32BE(L.crc32(new Uint8Array(bigChunkBody)), 4 + bigChunkBody.length);
   const bigPng = Buffer.concat([PNG_1X1.subarray(0, PNG_1X1.length - 12), bigChunk, PNG_1X1.subarray(PNG_1X1.length - 12)]);
   throws(() => L.extractWorkFromPng(new Uint8Array(bigPng)), 'oversized work payload rejected');
+  // 読み込み前の File.size 上限は、アプリ自身の書き出し（1280x720 stage の
+  // 無圧縮理論値）を必ず収めること。上限がアプリの生成物自体を弾くよう
+  // では本末転倒になるため、物差しとして固定する。
+  ok(L.WORK_PNG_MAX_BYTES > 1280 * 720 * 4, 'work png size cap fits the app own export');
 }
 
 // chroma key
@@ -711,6 +715,41 @@ const pngChunkList = buf => {
     await open(new Uint8Array(PNG_1X1));
     ok(registry.get('err').textContent.includes('作品情報が入っていません'), 'plain png explains it has no work');
     ok(Math.abs(+registry.get('sl-height').value - 0.23) < 1e-9, 'plain png leaves the current work alone');
+  }
+
+  // 作品PNGを開く前のサイズ検査: 巨大なファイルは arrayBuffer で読み込む
+  // 前に File.size で弾き、理由を表示する（お気に入り読み込みの事前検査と
+  // 同じ流儀。読み込んだ後の検証では読み込み自体の固まりを防げない）。
+  {
+    const { registry } = boot();
+    let readAttempted = false;
+    const e = {
+      target: {
+        files: [{
+          size: L.WORK_PNG_MAX_BYTES + 1,
+          arrayBuffer: async () => { readAttempted = true; throw new Error('must not be read'); },
+        }],
+        value: 'x',
+      },
+    };
+    registry.get('work-file').listeners.change[0](e);
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('err').textContent.includes('作品PNGが大きすぎます'), 'oversized work png is rejected before reading');
+    ok(readAttempted === false, 'oversized work png is never read');
+    ok(e.target.value === '', 'oversized work file input is reset');
+    // 上限ちょうどのファイルは従来どおり読み込みに進む（情報なしの案内になる）
+    const atCap = {
+      target: {
+        files: [{
+          size: L.WORK_PNG_MAX_BYTES,
+          arrayBuffer: async () => PNG_1X1.buffer.slice(PNG_1X1.byteOffset, PNG_1X1.byteOffset + PNG_1X1.byteLength),
+        }],
+        value: 'x',
+      },
+    };
+    registry.get('work-file').listeners.change[0](atCap);
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('err').textContent.includes('作品情報が入っていません'), 'work png at the size cap is still read');
   }
 
   // PNG保存: 作品情報を埋め込めなかった場合は、素の PNG のまま黙って
