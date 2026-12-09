@@ -152,6 +152,18 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(dec.shader.params[2] === 0.55, 'share non-numeric shader param falls back to default');
   const decBogus = L.decodeShareLink('#s=' + Buffer.from(JSON.stringify({ v: 1, name: '', params: p, shader: { id: 'bogus' } }), 'utf8').toString('base64url'));
   ok(decBogus.shader.id === '', 'share unknown shader id dropped');
+  // シェーダーは装飾なので、認識できない形は未知の id と同じく既定へ落とす
+  // （作品 params 本体は配列だと拒否されるが、シェーダーとは線引きが違う）。
+  // 配列は typeof が 'object' になるため、明示ガードの固定としてここで押さえる。
+  const shaderDefaults = JSON.stringify({ id: '', paletteIdx: 0, params: [], playing: true, speed: 1 });
+  ok(JSON.stringify(L.clampShaderState([])) === shaderDefaults, 'array shader state falls back to defaults');
+  ok(JSON.stringify(L.clampShaderState([1, 2, 3])) === shaderDefaults, 'filled array shader state falls back to defaults');
+  ok(JSON.stringify(L.clampShaderState([{ id: 'aurora' }])) === shaderDefaults, 'array of objects shader state falls back to defaults');
+  ok(JSON.stringify(L.clampShaderState('aurora')) === shaderDefaults, 'string shader state falls back to defaults like arrays do');
+  const decArrShader = L.decodeShareLink('#s=' + Buffer.from(JSON.stringify({ v: 1, name: '', params: p, shader: [1, 2, 3] }), 'utf8').toString('base64url'));
+  ok(JSON.stringify(decArrShader.shader) === shaderDefaults, 'share array shader dropped to defaults');
+  ok(JSON.stringify(decArrShader.params) === JSON.stringify(L.clampParams(p)), 'share array shader leaves work params intact');
+  throws(() => L.parseShareJson(JSON.stringify({ v: 1, name: '', params: [1], shader: [] })), 'share array params still rejected alongside array shader');
   const jp = '#s=' + Buffer.from(JSON.stringify({ v: 1, name: 'テスト作品', params: p }), 'utf8').toString('base64url');
   ok(L.decodeShareLink(jp).name === 'テスト作品', 'share utf-8 payload decodes');
 }
