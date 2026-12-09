@@ -48,6 +48,16 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(back.name === 'テスト' && JSON.stringify(back.params) === JSON.stringify(p), 'preset round-trip');
   throws(() => L.parsePreset('{"v":2}'), 'bad version rejected');
   throws(() => L.parsePreset('not json'), 'garbage rejected');
+  // params は平オブジェクトだけが正規の形。配列は typeof 'object' を素通りして
+  // 既定値へ黙って変換されていたため、parseFavList の型ガードと揃えて落とす。
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":[]}'), 'array params (empty) rejected');
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":[1,2,3]}'), 'array params rejected');
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":[{"height":9}]}'), 'array params holding an object rejected');
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":"evil"}'), 'string params rejected');
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":7}'), 'number params rejected');
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":true}'), 'boolean params rejected');
+  throws(() => L.parsePreset('{"v":1,"name":"x","params":null}'), 'null params rejected');
+  throws(() => L.parseShareJson('{"v":1,"name":"x","params":[1,2,3]}'), 'share json with array params rejected');
   const list = L.parseFavList(JSON.stringify([{ name: 'a', params: p }, { bogus: 1 }, { name: 'b', params: { height: 9 } }]));
   ok(list.length === 2 && list[1].params.height === 1, 'fav list filters and clamps');
   throws(() => L.parseFavList('{}'), 'non-array fav list rejected');
