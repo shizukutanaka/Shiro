@@ -108,6 +108,10 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(overCap.length === 200, 'fav list is capped at 200 entries');
   ok(overCap[0].id === 'first' && overCap[0].name === 'keep-first', 'fav list cap keeps the first entry');
   ok(new Set(overCap.map(f => f.id)).size === overCap.length, 'fav list cap keeps ids unique');
+  throws(() => L.parseFavList(' '.repeat(L.FAV_IMPORT_MAX_LENGTH + 1)), 'oversized fav import rejected before parse');
+  const atCap = L.parseFavList(' '.repeat(L.FAV_IMPORT_MAX_LENGTH - 2) + '[]');
+  ok(Array.isArray(atCap) && atCap.length === 0, 'fav import at the size cap still parses');
+  ok(L.FAV_IMPORT_MAX_BYTES === L.FAV_IMPORT_MAX_LENGTH * 3, 'fav import byte cap is 3x the char cap');
 }
 
 // share link round-trip
@@ -179,6 +183,14 @@ const pngChunkList = buf => {
   const crafted = Buffer.from(L.embedWorkInPng(new Uint8Array(PNG_1X1), { ...p, height: 9 }, { id: 'bogus' }));
   const dec = L.extractWorkFromPng(new Uint8Array(crafted));
   ok(dec.params.height === 1 && dec.shader.id === '', 'work png payload clamped like share links');
+  const bigText = 'shiro\0s=' + 'A'.repeat(L.SHARE_FRAGMENT_MAX_LENGTH + 100);
+  const bigChunkBody = Buffer.concat([Buffer.from('tEXt', 'latin1'), Buffer.from(bigText, 'latin1')]);
+  const bigChunk = Buffer.alloc(12 + bigChunkBody.length);
+  bigChunk.writeUInt32BE(bigText.length, 0);
+  bigChunkBody.copy(bigChunk, 4);
+  bigChunk.writeUInt32BE(L.crc32(new Uint8Array(bigChunkBody)), 4 + bigChunkBody.length);
+  const bigPng = Buffer.concat([PNG_1X1.subarray(0, PNG_1X1.length - 12), bigChunk, PNG_1X1.subarray(PNG_1X1.length - 12)]);
+  throws(() => L.extractWorkFromPng(new Uint8Array(bigPng)), 'oversized work payload rejected');
 }
 
 // chroma key
