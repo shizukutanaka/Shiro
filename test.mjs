@@ -177,6 +177,24 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   throws(() => L.parseShareJson(JSON.stringify({ v: 1, name: '', params: [1], shader: [] })), 'share array params still rejected alongside array shader');
   const jp = '#s=' + Buffer.from(JSON.stringify({ v: 1, name: 'テスト作品', params: p }), 'utf8').toString('base64url');
   ok(L.decodeShareLink(jp).name === 'テスト作品', 'share utf-8 payload decodes');
+  // アプリ自身が出す状態は上限に届かないことの固定: 数値は JSON 表記が
+  // 最も長くなる値、seed は最大値、シェーダーは全プリセット×最大本数の
+  // パラメーターで組んでも、フラグメントが上限を超えず例外にならない。
+  // パラメーターが増えて上限に近づいたら、ここが先に落ちて気づける。
+  const longParams = {};
+  for (const k of L.NUM_KEYS) longParams[k] = 0.12345678901234567;
+  longParams.seed = 4294967295; longParams.anim = 'idle'; longParams.flip = true; longParams.bgFit = 'contain';
+  for (const preset of L.SHADER_PRESETS) {
+    const defs = L.parseShaderParams(preset.code);
+    const sp = defs.map(d => (d.min + d.max) / 3 + 0.123456789);
+    let fragWorst = null, threwWorst = false;
+    try { fragWorst = L.encodeShareLink(longParams, { id: preset.id, paletteIdx: 0, params: sp, playing: true, speed: 3 }); }
+    catch { threwWorst = true; }
+    ok(!threwWorst && fragWorst.length <= L.SHARE_FRAGMENT_MAX_LENGTH, `share worst-case state fits for preset ${preset.id}`);
+  }
+  let fragBare = null, threwBare = false;
+  try { fragBare = L.encodeShareLink(longParams, null); } catch { threwBare = true; }
+  ok(!threwBare && fragBare.length <= L.SHARE_FRAGMENT_MAX_LENGTH, 'share worst-case state fits without shader');
 }
 
 // 作品PNG: PNG の tEXt に作品状態を埋め、そこから復元する
@@ -316,7 +334,8 @@ const pngChunkList = buf => {
         querySelector(sel) { return this._qs[sel] ||= makeEl('div'); },
         getContext() { return makeCtx(); },
         toDataURL() { return 'data:image/jpeg;base64,stub'; },
-        toBlob(cb) { cb(null); },
+        // opts.pngBlob を渡すと toBlob がその Blob を返す（PNG書き出し経路の再現）
+        toBlob(cb) { cb(opts.pngBlob !== undefined ? opts.pngBlob : null); },
         click() {}, focus() {}, select() {},
       };
       Object.defineProperty(el, 'id', {
@@ -336,6 +355,7 @@ const pngChunkList = buf => {
     const store = new Map(Object.entries(initial || {}));
     const sb = {
       console,
+      Blob: globalThis.Blob, URL: globalThis.URL,
       document: {
         getElementById: id => registry.get(id) || (() => { const e = makeEl('div'); e.id = id; return e; })(),
         createElement: tag => makeEl(tag),
@@ -684,6 +704,24 @@ const pngChunkList = buf => {
     await open(new Uint8Array(PNG_1X1));
     ok(registry.get('err').textContent.includes('作品情報が入っていません'), 'plain png explains it has no work');
     ok(Math.abs(+registry.get('sl-height').value - 0.23) < 1e-9, 'plain png leaves the current work alone');
+  }
+
+  // PNG保存: 作品情報を埋め込めなかった場合は、素の PNG のまま黙って
+  // 成功させず必ず知らせる（後日開き直して初めて気づく非対称の固定）。
+  // 埋め込めた場合は知らせない（通常の保存で知らせを出し続けない）。
+  {
+    const notPng = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' });
+    const bad = boot({}, { pngBlob: notPng });
+    bad.registry.get('btn-png').listeners.click[0]();
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    ok(bad.registry.get('err').textContent.includes('作品情報を PNG に入れられなかった'), 'png export that cannot embed the work says so');
+    const goodPng = new Blob([new Uint8Array(PNG_1X1)], { type: 'image/png' });
+    const good = boot({}, { pngBlob: goodPng });
+    good.registry.get('btn-png').listeners.click[0]();
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    ok(good.registry.get('err').textContent === '', 'png export with the work embedded shows no notice');
   }
 
   // PWA: https 配信時の起動では Service Worker が登録され、file:// では登録されない

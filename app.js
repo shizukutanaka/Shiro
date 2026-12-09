@@ -1093,14 +1093,20 @@ if (typeof document !== 'undefined') (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   // 書き出す PNG には作品状態を埋める（「作品PNGを開く」で編集を再開できる）。
-  // 埋め込みに失敗しても画像そのものは必ず書き出す。
+  // 埋め込みに失敗しても画像そのものは必ず書き出すが、その場合は必ず知らせる。
+  // 黙って素の PNG を渡すと、利用者は「作品PNG」を保存できたと思い込み、
+  // 後日その PNG を開き直して初めて状態が入っていないことに気づく。
+  // 共有リンク側が上限超過を理由つきのエラーにする流儀と揃える。
   async function workPngBlob() {
     const blob = await new Promise(r => compositeCanvas().toBlob(r, 'image/png'));
     if (!blob) return null;
     try {
       const png = L.embedWorkInPng(new Uint8Array(await blob.arrayBuffer()), state.params, state.shader);
       return new Blob([png], { type: 'image/png' });
-    } catch { return blob; }
+    } catch {
+      err('作品情報を PNG に入れられなかったため、画像だけを保存します。この PNG からは編集を再開できません。');
+      return blob;
+    }
   }
   $('btn-png').addEventListener('click', () =>
     workPngBlob().then(b => b ? download(b, 'shiro.png') : err('PNG生成に失敗')));
