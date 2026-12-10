@@ -210,6 +210,13 @@ const ShiroLib = (() => {
       }
       if ((len === 2 && cp < 0x80) || (len === 3 && cp < 0x800) || (len === 4 && cp < 0x10000))
         throw new Error('overlong utf-8 in share payload');
+      // スカラ値の範囲も符号化の正しさの一部: サロゲート（U+D800–U+DFFF）は
+      // UTF-8 では符号化自体が禁止され、U+10FFFF 超は Unicode の範囲外。
+      // 通すと範囲外は String.fromCodePoint の RangeError が理由のない例外
+      // として漏れ、サロゲートは lone surrogate として名前へ混入して後段で
+      // 化ける。overlong と同じく理由つきで落とす。
+      if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+        throw new Error('invalid utf-8 in share payload');
       out += String.fromCodePoint(cp);
       i += len;
     }
@@ -1308,7 +1315,10 @@ if (typeof document !== 'undefined') (() => {
     const name = await askFavName('モデル ' + (state.favs.length + 1));
     if (name === null) return;
     const before = state.favs;
-    state.favs = before.concat({ id: 'f' + Date.now().toString(36), name: name || '無題', params: L.clampParams(state.params), thumb: thumb() });
+    // 名前は読み込みの全経路（parsePreset／parseFavList）が 60 字に切る契約。
+    // 追加経路だけ素通りさせると、追加直後の表示・書き出しと再起動後の
+    // 読み込みで同じデータの形が変わるため、ここでも同じ長さに揃える。
+    state.favs = before.concat({ id: 'f' + Date.now().toString(36), name: (name || '無題').slice(0, 60), params: L.clampParams(state.params), thumb: thumb() });
     if (!saveFavs()) state.favs = before;
     renderFavs();
   });
