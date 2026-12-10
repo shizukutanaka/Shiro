@@ -177,6 +177,20 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   throws(() => L.parseShareJson(JSON.stringify({ v: 1, name: '', params: [1], shader: [] })), 'share array params still rejected alongside array shader');
   const jp = '#s=' + Buffer.from(JSON.stringify({ v: 1, name: 'テスト作品', params: p }), 'utf8').toString('base64url');
   ok(L.decodeShareLink(jp).name === 'テスト作品', 'share utf-8 payload decodes');
+  // 自前 UTF-8 デコーダはスカラ値の範囲も検証する: 範囲外（U+10FFFF 超）は
+  // String.fromCodePoint の RangeError を漏らさず理由つきで落とし、
+  // サロゲートの符号化は UTF-8 として無効なので受理しない（通すと lone
+  // surrogate が名前へ混入する）。上限ちょうどの U+10FFFF は正規の値として通る。
+  const rawPayload = nameBytes => '#s=' + Buffer.concat([
+    Buffer.from('{"v":1,"name":"', 'utf8'), Buffer.from(nameBytes), Buffer.from('","params":{}}', 'utf8'),
+  ]).toString('base64url');
+  let outOfRangeErr = null;
+  try { L.decodeShareLink(rawPayload([0xF4, 0x90, 0x80, 0x80])); } catch (e) { outOfRangeErr = e; }
+  ok(outOfRangeErr && outOfRangeErr.name === 'Error'
+    && outOfRangeErr.message === 'invalid utf-8 in share payload', 'share code point above U+10FFFF rejected with reason');
+  throws(() => L.decodeShareLink(rawPayload([0xED, 0xA0, 0x80])), 'share utf-8 surrogate encoding rejected');
+  throws(() => L.decodeShareLink(rawPayload([0xED, 0xBF, 0xBF])), 'share utf-8 low surrogate encoding rejected');
+  ok(L.decodeShareLink(rawPayload([0xF4, 0x8F, 0xBF, 0xBF])).name === '\u{10FFFF}', 'share U+10FFFF boundary decodes');
   // アプリ自身が出す状態は上限に届かないことの固定: 数値は JSON 表記が
   // 最も長くなる値、seed は最大値、シェーダーは全プリセット×最大本数の
   // パラメーターで組んでも、フラグメントが上限を超えず例外にならない。
@@ -481,6 +495,20 @@ const pngChunkList = buf => {
     const second = boot(Object.fromEntries(first.store));
     ok(second.registry.get('err').textContent === '', 'reboot after save shows no error');
     ok(second.registry.get('fav-bar').children.length === 1, 'saved favorite survives reboot');
+  }
+
+  // 追加時の名前も読み込み経路と同じ 60 字に揃う: 追加経路だけ素通りすると、
+  // 追加直後の表示と再起動後の読み込みで同じお気に入りの名前が変わってしまう。
+  {
+    const first = boot();
+    first.registry.get('btn-fav').listeners.click[0]();
+    first.registry.get('fav-name').value = 'あ'.repeat(100);
+    first.registry.get('fav-form').listeners.submit[0]({ preventDefault() {} });
+    await new Promise(r => setTimeout(r, 0));
+    const storedName = JSON.parse(first.store.get('shiro.favs.v1'))[0].name;
+    ok(storedName === 'あ'.repeat(60), 'favorite name is truncated to 60 chars at add time');
+    const second = boot(Object.fromEntries(first.store));
+    ok(second.registry.get('fav-bar').children[0].title === storedName, 'favorite name is identical after reboot');
   }
 
   // 保存容量が不足して追加を保存できない場合: 変更は取り消され、画面と
