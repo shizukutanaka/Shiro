@@ -85,8 +85,16 @@ const ShiroLib = (() => {
   // ファイルのバイト数は文字数より多くなる（UTF-8 では最大4バイト/字）ため、
   // 読み込み前の File.size 検査では文字数上限の3倍までを正当な範囲とする。
   const FAV_IMPORT_MAX_BYTES = FAV_IMPORT_MAX_LENGTH * 3;
+  // お気に入り名の上限は 60 UTF-16 コードユニット。素の slice で切ると
+  // サロゲートペアを分断しうる（末尾が孤立上位サロゲートで化ける）ため、
+  // 分断した最後の1ユニットは落として59字にする。上限自体は変えない。
+  function truncateFavName(name) {
+    const s = String(name || '').slice(0, 60);
+    const c = s.charCodeAt(s.length - 1);
+    return c >= 0xd800 && c <= 0xdbff ? s.slice(0, -1) : s;
+  }
   function serializePreset(name, params) {
-    return JSON.stringify({ v: 1, name: String(name || '').slice(0, 60), params: clampParams(params) });
+    return JSON.stringify({ v: 1, name: truncateFavName(name), params: clampParams(params) });
   }
   function parsePreset(json) {
     const o = JSON.parse(json);
@@ -95,7 +103,7 @@ const ShiroLib = (() => {
     // 既定値へ黙って変換してしまう（parseFavList の型ガードと揃える）。
     if (!o || o.v !== 1 || typeof o.name !== 'string' || typeof o.params !== 'object' || !o.params || Array.isArray(o.params))
       throw new Error('invalid preset');
-    return { name: o.name.slice(0, 60), params: clampParams(o.params) };
+    return { name: truncateFavName(o.name), params: clampParams(o.params) };
   }
   function parseFavList(json, opts) {
     // テキスト全体の上限は外部ファイルの読み込み（import）に対する防御。
@@ -108,7 +116,7 @@ const ShiroLib = (() => {
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
     const list = arr.filter(o => o && typeof o.name === 'string' && o.params && typeof o.params === 'object' && !Array.isArray(o.params))
       .map(o => ({
-        id: typeof o.id === 'string' ? o.id : '', name: o.name.slice(0, 60), params: clampParams(o.params),
+        id: typeof o.id === 'string' ? o.id : '', name: truncateFavName(o.name), params: clampParams(o.params),
         thumb: typeof o.thumb === 'string' && o.thumb.startsWith('data:image/') && o.thumb.length <= FAV_THUMB_MAX_LENGTH ? o.thumb : '',
       }));
     const originalIds = new Set(list.map(f => f.id).filter(Boolean));
@@ -731,7 +739,7 @@ void main(){
   return {
     clamp01, lerp, mulberry32, strSeed, ANIMS, FITS, NUM_KEYS, SLIDERS,
     defaultParams, clampParams, randomParams,
-    serializePreset, parsePreset, parseFavList, FAV_LIST_MAX,
+    serializePreset, parsePreset, parseFavList, truncateFavName, FAV_LIST_MAX,
     FAV_IMPORT_MAX_LENGTH, FAV_IMPORT_MAX_BYTES,
     SHARE_FRAGMENT_MAX_LENGTH, SHARE_URL_MAX_LENGTH,
     clampShaderState, buildShareJson, parseShareJson, encodeShareLink, decodeShareLink,
@@ -1318,7 +1326,7 @@ if (typeof document !== 'undefined') (() => {
     // 名前は読み込みの全経路（parsePreset／parseFavList）が 60 字に切る契約。
     // 追加経路だけ素通りさせると、追加直後の表示・書き出しと再起動後の
     // 読み込みで同じデータの形が変わるため、ここでも同じ長さに揃える。
-    state.favs = before.concat({ id: 'f' + Date.now().toString(36), name: (name || '無題').slice(0, 60), params: L.clampParams(state.params), thumb: thumb() });
+    state.favs = before.concat({ id: 'f' + Date.now().toString(36), name: L.truncateFavName(name || '無題'), params: L.clampParams(state.params), thumb: thumb() });
     if (!saveFavs()) state.favs = before;
     renderFavs();
   });

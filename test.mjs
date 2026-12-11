@@ -135,6 +135,33 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(storedList.length === 200, 'stored list over the import text cap restores every entry');
 }
 
+// fav name truncation never splits a surrogate pair
+{
+  const p = L.randomParams(L.mulberry32(13));
+  const isLoneSurrogate = (s) => [...s].some(ch => {
+    const c = ch.codePointAt(0);
+    return c >= 0xd800 && c <= 0xdfff;
+  });
+  // 59字の BMP + 絵文字1個（2ユニット）= 61ユニット。素の slice(0,60) は
+  // 末尾を孤立上位サロゲートにするため、分断ユニットを落として59字になる。
+  const splitName = 'A'.repeat(59) + '😀';
+  const viaParse = L.parsePreset(JSON.stringify({ v: 1, name: splitName, params: p })).name;
+  const viaSerialize = JSON.parse(L.serializePreset(splitName, p)).name;
+  const viaFavList = L.parseFavList(JSON.stringify([{ name: splitName, params: p }]))[0].name;
+  ok(viaParse.length === 59 && !isLoneSurrogate(viaParse), 'parsePreset drops the split surrogate unit');
+  ok(viaSerialize.length === 59 && !isLoneSurrogate(viaSerialize), 'serializePreset drops the split surrogate unit');
+  ok(viaFavList.length === 59 && !isLoneSurrogate(viaFavList), 'parseFavList drops the split surrogate unit');
+  ok(L.truncateFavName(splitName).length === 59, 'truncateFavName drops the split surrogate unit');
+  // 正確に60ユニットでペアが完結する名前は無傷で残る。
+  const exactName = 'B'.repeat(58) + '😀';
+  ok(L.truncateFavName(exactName) === exactName && exactName.length === 60, 'name ending in a complete pair is unchanged');
+  ok(L.parseFavList(JSON.stringify([{ name: exactName, params: p }]))[0].name === exactName, 'parseFavList keeps the complete pair');
+  // BMP のみの従来どおりの切り捨ては不変（60字で切る）。
+  const bmpName = 'C'.repeat(61);
+  ok(L.truncateFavName(bmpName) === 'C'.repeat(60), 'BMP-only name still truncates at 60 units');
+  ok(L.truncateFavName('短い名前') === '短い名前', 'short name is unchanged');
+}
+
 // share link round-trip
 {
   const p = L.randomParams(L.mulberry32(11));
