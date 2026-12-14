@@ -107,6 +107,21 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
     { id: { nested: true }, name: 'object-id', params: p },
   ]));
   ok(objectIdList[0].id !== '[object Object]' && /^fav[0-9a-z]+$/.test(objectIdList[0].id), 'non-string fav id becomes a generated id');
+  const exactId = 'x'.repeat(L.FAV_ID_MAX_LENGTH);
+  const overId = 'y'.repeat(L.FAV_ID_MAX_LENGTH + 1);
+  const hugeId = 'z'.repeat(10000);
+  const idCapList = L.parseFavList(JSON.stringify([
+    { id: 'fav0', name: 'collision-seed', params: p },
+    { id: exactId, name: 'at-cap', params: p },
+    { id: overId, name: 'over-cap', params: p },
+    { id: hugeId, name: 'huge-id', params: p },
+  ]));
+  ok(idCapList.length === 4, 'fav id cap preserves every entry');
+  ok(idCapList[1].id === exactId, 'fav id at the length cap is preserved');
+  ok(idCapList[2].name === 'over-cap' && /^fav[0-9a-z]+$/.test(idCapList[2].id), 'fav id over the cap becomes a generated id');
+  ok(idCapList[3].name === 'huge-id' && /^fav[0-9a-z]+$/.test(idCapList[3].id), 'extremely long fav id becomes a generated id');
+  ok(idCapList.slice(2).every(f => f.id !== 'fav0' && f.id !== exactId), 'generated replacement fav ids avoid original ids');
+  ok(new Set(idCapList.map(f => f.id)).size === idCapList.length, 'fav id cap keeps ids unique');
   const validFavThumb = 'data:image/png;base64,AAAA';
   const validFav = L.parseFavList(JSON.stringify([{ id: 'kept', name: 'valid fav', params: p, thumb: validFavThumb }]))[0];
   ok(validFav.id === 'kept' && validFav.name === 'valid fav' && validFav.thumb === validFavThumb && JSON.stringify(validFav.params) === JSON.stringify(p), 'valid fav entry is accepted unchanged');
