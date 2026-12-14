@@ -79,6 +79,10 @@ const ShiroLib = (() => {
   const FAV_THUMB_MAX_LENGTH = 65536;
   // 1件あたりのサムネイル上限だけでは保存総量が無制限になるため、件数にも上限を置く。
   const FAV_LIST_MAX = 200;
+  // id は内部識別子で、生成する正規の値は十数文字以内。過大な文字列を
+  // 保持すると件数・サムネイルの上限があっても保存領域を圧迫できるため、
+  // 非文字列と同じく空扱いにして生成 id へ委ねる。
+  const FAV_ID_MAX_LENGTH = 64;
   // 件数・サムネイルの上限は解析後の話で、巨大なファイルは JSON.parse の
   // 時点で固まってしまう。読み込んだテキスト全体にも上限を置く。
   const FAV_IMPORT_MAX_LENGTH = 1048576;
@@ -116,7 +120,7 @@ const ShiroLib = (() => {
     if (!Array.isArray(arr)) throw new Error('invalid favorite list');
     const list = arr.filter(o => o && typeof o.name === 'string' && o.params && typeof o.params === 'object' && !Array.isArray(o.params))
       .map(o => ({
-        id: typeof o.id === 'string' ? o.id : '', name: truncateFavName(o.name), params: clampParams(o.params),
+        id: typeof o.id === 'string' && o.id.length <= FAV_ID_MAX_LENGTH ? o.id : '', name: truncateFavName(o.name), params: clampParams(o.params),
         thumb: typeof o.thumb === 'string' && o.thumb.startsWith('data:image/') && o.thumb.length <= FAV_THUMB_MAX_LENGTH ? o.thumb : '',
       }));
     const originalIds = new Set(list.map(f => f.id).filter(Boolean));
@@ -740,7 +744,7 @@ void main(){
     clamp01, lerp, mulberry32, strSeed, ANIMS, FITS, NUM_KEYS, SLIDERS,
     defaultParams, clampParams, randomParams,
     serializePreset, parsePreset, parseFavList, truncateFavName, FAV_LIST_MAX,
-    FAV_IMPORT_MAX_LENGTH, FAV_IMPORT_MAX_BYTES,
+    FAV_ID_MAX_LENGTH, FAV_IMPORT_MAX_LENGTH, FAV_IMPORT_MAX_BYTES,
     SHARE_FRAGMENT_MAX_LENGTH, SHARE_URL_MAX_LENGTH,
     clampShaderState, buildShareJson, parseShareJson, encodeShareLink, decodeShareLink,
     crc32, embedWorkInPng, extractWorkFromPng, WORK_PNG_MAX_BYTES,
