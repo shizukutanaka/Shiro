@@ -264,6 +264,15 @@ const pngChunkList = buf => {
   }
   return out;
 };
+const pngWithWorkPayload = payload => {
+  const text = 'shiro\0' + payload;
+  const body = Buffer.concat([Buffer.from('tEXt', 'latin1'), Buffer.from(text, 'latin1')]);
+  const chunk = Buffer.alloc(8 + body.length);
+  chunk.writeUInt32BE(text.length, 0);
+  body.copy(chunk, 4);
+  chunk.writeUInt32BE(L.crc32(new Uint8Array(body)), 4 + body.length);
+  return Buffer.concat([PNG_1X1.subarray(0, PNG_1X1.length - 12), chunk, PNG_1X1.subarray(PNG_1X1.length - 12)]);
+};
 {
   ok(L.crc32(Buffer.from('123456789')) === 0xCBF43926, 'crc32 check value');
   const p = { ...L.randomParams(L.mulberry32(5)), anim: 'walk' };
@@ -290,14 +299,53 @@ const pngChunkList = buf => {
   const crafted = Buffer.from(L.embedWorkInPng(new Uint8Array(PNG_1X1), { ...p, height: 9 }, { id: 'bogus' }));
   const dec = L.extractWorkFromPng(new Uint8Array(crafted));
   ok(dec.params.height === 1 && dec.shader.id === '', 'work png payload clamped like share links');
-  const bigText = 'shiro\0s=' + 'A'.repeat(L.SHARE_FRAGMENT_MAX_LENGTH + 100);
-  const bigChunkBody = Buffer.concat([Buffer.from('tEXt', 'latin1'), Buffer.from(bigText, 'latin1')]);
-  const bigChunk = Buffer.alloc(12 + bigChunkBody.length);
-  bigChunk.writeUInt32BE(bigText.length, 0);
-  bigChunkBody.copy(bigChunk, 4);
-  bigChunk.writeUInt32BE(L.crc32(new Uint8Array(bigChunkBody)), 4 + bigChunkBody.length);
-  const bigPng = Buffer.concat([PNG_1X1.subarray(0, PNG_1X1.length - 12), bigChunk, PNG_1X1.subarray(PNG_1X1.length - 12)]);
-  throws(() => L.extractWorkFromPng(new Uint8Array(bigPng)), 'oversized work payload rejected');
+  const captureWork = fn => {
+    try { return { outcome: 'accept', value: fn() }; }
+    catch (e) { return { outcome: 'reject', value: e.message }; }
+  };
+  const shaderIsDefault = w => w.shader.id === '' && w.shader.paletteIdx === 0
+    && w.shader.params.length === 0 && w.shader.playing === true && w.shader.speed === 1;
+  const parityCases = [
+    ['long shared name', { v: 1, name: 'N'.repeat(500), params: {} },
+      w => w.name.length === 60],
+    ['crafted numeric and enum values', { v: 1, name: '', params: { height: 9, x: -1, anim: 'bogus', bgFit: 'bogus', seed: -3.7, flip: 1 }, shader: { id: 'aqua-flow', paletteIdx: 99, params: [999, -5, 'x'], speed: 99, playing: 'yes' } },
+      w => w.params.height === 1 && w.params.x === 0 && w.params.anim === 'idle' && w.params.bgFit === 'cover'
+        && w.params.seed === 4 && w.params.flip === true && w.shader.id === 'aqua-flow'
+        && w.shader.paletteIdx === 0 && JSON.stringify(w.shader.params) === JSON.stringify([3, 1, 0.55])
+        && w.shader.speed === 3 && w.shader.playing === true],
+    ['unknown shader', { v: 1, name: '', params: { height: 0.2 }, shader: { id: 'bogus', params: [1, 2, 3] } },
+      w => shaderIsDefault(w) && w.params.height === 0.2],
+    ['array shader', { v: 1, name: '', params: { height: 0.2 }, shader: [1, 2, 3] },
+      w => shaderIsDefault(w) && w.params.height === 0.2],
+    ['array params', { v: 1, name: '', params: [1, 2, 3] }, null],
+    ['bad version', { v: 2, name: '', params: {} }, null],
+  ];
+  for (const [label, payload, verify] of parityCases) {
+    const wire = 's=' + Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const viaLink = captureWork(() => L.decodeShareLink('#' + wire));
+    const viaPng = captureWork(() => L.extractWorkFromPng(new Uint8Array(pngWithWorkPayload(wire))));
+    ok(viaLink.outcome === viaPng.outcome, `share/png ${label} outcome matches`);
+    ok(JSON.stringify(viaLink.value) === JSON.stringify(viaPng.value), `share/png ${label} validation result matches`);
+    ok(!verify || (viaLink.outcome === 'accept' && viaPng.outcome === 'accept' && verify(viaLink.value) && verify(viaPng.value)), `share/png ${label} validation effect pinned`);
+  }
+  const paddedSharePayload = targetLength => {
+    const base = JSON.stringify({ v: 1, name: '', params: {} });
+    for (let pad = 0; pad < 10000; pad++) {
+      const wire = 's=' + Buffer.from(base + ' '.repeat(pad), 'utf8').toString('base64url');
+      if (wire.length === targetLength) return wire;
+    }
+    throw new Error('no padded share payload at the requested length');
+  };
+  const atCapWire = paddedSharePayload(L.SHARE_FRAGMENT_MAX_LENGTH);
+  const overCapWire = paddedSharePayload(L.SHARE_FRAGMENT_MAX_LENGTH + 1);
+  ok(L.decodeShareLink('#' + atCapWire) !== null, 'share payload at the length cap is accepted');
+  ok(L.extractWorkFromPng(new Uint8Array(pngWithWorkPayload(atCapWire))) !== null, 'work payload at the length cap is accepted');
+  throws(() => L.decodeShareLink('#' + overCapWire), 'share payload over the length cap rejected');
+  const bigPng = pngWithWorkPayload('s=' + 'A'.repeat(L.SHARE_FRAGMENT_MAX_LENGTH + 100));
+  throws(() => L.extractWorkFromPng(new Uint8Array(pngWithWorkPayload(overCapWire))), 'work payload over the length cap rejected');
+  let oversizedErr = null;
+  try { L.extractWorkFromPng(new Uint8Array(bigPng)); } catch (e) { oversizedErr = e; }
+  ok(oversizedErr && oversizedErr.message === 'share link too long', 'oversized work payload rejected by the payload size guard');
   // 読み込み前の File.size 上限は、アプリ自身の書き出し（1280x720 stage の
   // 無圧縮理論値）を必ず収めること。上限がアプリの生成物自体を弾くよう
   // では本末転倒になるため、物差しとして固定する。
@@ -373,6 +421,12 @@ const pngChunkList = buf => {
     },
     set: () => true,
   });
+  const binaryFile = bytes => ({
+    size: bytes.length,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  });
+  const textFile = txt => ({ ...binaryFile(Buffer.from(txt, 'utf8')), text: async () => txt });
+
   const boot = (initial, opts = {}) => {
     const registry = new Map();
     const makeEl = (tag) => {
@@ -417,7 +471,7 @@ const pngChunkList = buf => {
     const store = new Map(Object.entries(initial || {}));
     const sb = {
       console,
-      Blob: globalThis.Blob, URL: globalThis.URL,
+      Blob: globalThis.Blob, URL: globalThis.URL, TextDecoder: globalThis.TextDecoder,
       document: {
         getElementById: id => registry.get(id) || (() => { const e = makeEl('div'); e.id = id; return e; })(),
         createElement: tag => makeEl(tag),
@@ -599,12 +653,33 @@ const pngChunkList = buf => {
     const imported = JSON.stringify([{ id: 'imported-new', name: '読み込み', params: p, thumb: '' }]);
     const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) }, { quota: 0 });
     registry.get('fav-file').listeners.change[0]({
-      target: { files: [{ text: async () => imported }], value: 'x' },
+      target: { files: [textFile(imported)], value: 'x' },
     });
     await new Promise(r => setTimeout(r, 0));
     ok(registry.get('err').textContent.includes('保存できませんでした'), 'quota-exceeded import surfaces the save failure');
     ok(registry.get('fav-bar').children.length === 1, 'quota-exceeded import is rolled back on screen');
     ok(JSON.parse(store.get('shiro.favs.v1')).length === 1, 'quota-exceeded import leaves the stored list untouched');
+  }
+
+  {
+    const badBytes = Buffer.concat([
+      Buffer.from('[{"name":"A', 'utf8'), Buffer.from([0xff]), Buffer.from('B","params":{}}]', 'utf8'),
+    ]);
+    const { registry, store } = boot();
+    registry.get('fav-file').listeners.change[0]({
+      target: {
+        files: [{
+          size: badBytes.length,
+          arrayBuffer: async () => badBytes.buffer.slice(badBytes.byteOffset, badBytes.byteOffset + badBytes.byteLength),
+          text: async () => new TextDecoder('utf-8').decode(badBytes),
+        }],
+        value: 'x',
+      },
+    });
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('err').textContent.includes('お気に入りファイルを読み込めませんでした'), 'invalid utf-8 favorite import is rejected');
+    ok(registry.get('fav-bar').children.length === 0, 'invalid utf-8 favorite import adds nothing');
+    ok(!store.has('shiro.favs.v1'), 'invalid utf-8 favorite import writes nothing');
   }
 
   // 読み込みで既存一覧と結合しても、保存総量を抑える件数上限は保たれる
@@ -614,7 +689,7 @@ const pngChunkList = buf => {
     const imported = JSON.stringify([{ id: 'imported-new', name: '読み込み', params: p, thumb: '' }]);
     const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) });
     registry.get('fav-file').listeners.change[0]({
-      target: { files: [{ text: async () => imported }], value: 'x' },
+      target: { files: [textFile(imported)], value: 'x' },
     });
     await new Promise(r => setTimeout(r, 0));
     ok(registry.get('fav-bar').children.length === 200, 'imported favorites keep the total count cap');

@@ -1339,7 +1339,8 @@ if (typeof document !== 'undefined') (() => {
   $('fav-file').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
     if (f.size > L.FAV_IMPORT_MAX_BYTES) { err('お気に入りファイルが大きすぎます'); e.target.value = ''; return; }
-    f.text().then(txt => {
+    f.arrayBuffer().then(buf => {
+      const txt = new TextDecoder('utf-8', { fatal: true }).decode(buf);
       const list = L.parseFavList(txt);
       const used = new Set(state.favs.map(x => x.id));
       for (const it of list) {

@@ -117,7 +117,7 @@
 
 ## 4. 確かめ方
 
-- **全体の回帰**: `node test.mjs`（現行 main 実測: 980 pass / 0 fail。純粋ロジック・UI 起動・PWA・Service Worker の振る舞いまで含む）。README 記載の「836 assertions」は古い数字で、実測はこちらが正。
+- **全体の回帰**: `node test.mjs`（現行実測: 1011 pass / 0 fail。純粋ロジック・UI 起動・PWA・Service Worker の振る舞いまで含む）。この件数はテスト追加・削除に合わせて更新する。
 - **識別子の実在**: 本書の id・関数名・定数名は全て `grep` で `index.html` / `app.js` / `sw.js` / `desktop/main.js` から確認できる。UI の id は `index.html` が正、スライダーは `app.js` の生成コード（`'sl-' + key`）が正。
 - **操作数の数え直し**: §2 の表の識別子を辿り、ブラウザで `index.html` を開いて同じ順に操作して数える。実機（スマホ・デスクトップアプリ）での実測は未検証。
 - **上限の再確認**: §3 の定数名で `app.js` を grep し、境界値の振る舞いは `test.mjs` の該当節（お気に入り読み込み上限・共有リンク上限・作品PNG・SW のシェル一覧など）で固定されている。
