@@ -421,6 +421,12 @@ const pngWithWorkPayload = payload => {
     },
     set: () => true,
   });
+  const binaryFile = bytes => ({
+    size: bytes.length,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  });
+  const textFile = txt => ({ ...binaryFile(Buffer.from(txt, 'utf8')), text: async () => txt });
+
   const boot = (initial, opts = {}) => {
     const registry = new Map();
     const makeEl = (tag) => {
@@ -465,7 +471,7 @@ const pngWithWorkPayload = payload => {
     const store = new Map(Object.entries(initial || {}));
     const sb = {
       console,
-      Blob: globalThis.Blob, URL: globalThis.URL,
+      Blob: globalThis.Blob, URL: globalThis.URL, TextDecoder: globalThis.TextDecoder,
       document: {
         getElementById: id => registry.get(id) || (() => { const e = makeEl('div'); e.id = id; return e; })(),
         createElement: tag => makeEl(tag),
@@ -647,12 +653,33 @@ const pngWithWorkPayload = payload => {
     const imported = JSON.stringify([{ id: 'imported-new', name: '読み込み', params: p, thumb: '' }]);
     const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) }, { quota: 0 });
     registry.get('fav-file').listeners.change[0]({
-      target: { files: [{ text: async () => imported }], value: 'x' },
+      target: { files: [textFile(imported)], value: 'x' },
     });
     await new Promise(r => setTimeout(r, 0));
     ok(registry.get('err').textContent.includes('保存できませんでした'), 'quota-exceeded import surfaces the save failure');
     ok(registry.get('fav-bar').children.length === 1, 'quota-exceeded import is rolled back on screen');
     ok(JSON.parse(store.get('shiro.favs.v1')).length === 1, 'quota-exceeded import leaves the stored list untouched');
+  }
+
+  {
+    const badBytes = Buffer.concat([
+      Buffer.from('[{"name":"A', 'utf8'), Buffer.from([0xff]), Buffer.from('B","params":{}}]', 'utf8'),
+    ]);
+    const { registry, store } = boot();
+    registry.get('fav-file').listeners.change[0]({
+      target: {
+        files: [{
+          size: badBytes.length,
+          arrayBuffer: async () => badBytes.buffer.slice(badBytes.byteOffset, badBytes.byteOffset + badBytes.byteLength),
+          text: async () => new TextDecoder('utf-8').decode(badBytes),
+        }],
+        value: 'x',
+      },
+    });
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('err').textContent.includes('お気に入りファイルを読み込めませんでした'), 'invalid utf-8 favorite import is rejected');
+    ok(registry.get('fav-bar').children.length === 0, 'invalid utf-8 favorite import adds nothing');
+    ok(!store.has('shiro.favs.v1'), 'invalid utf-8 favorite import writes nothing');
   }
 
   // 読み込みで既存一覧と結合しても、保存総量を抑える件数上限は保たれる
@@ -662,7 +689,7 @@ const pngWithWorkPayload = payload => {
     const imported = JSON.stringify([{ id: 'imported-new', name: '読み込み', params: p, thumb: '' }]);
     const { registry, store } = boot({ 'shiro.favs.v1': JSON.stringify(existing) });
     registry.get('fav-file').listeners.change[0]({
-      target: { files: [{ text: async () => imported }], value: 'x' },
+      target: { files: [textFile(imported)], value: 'x' },
     });
     await new Promise(r => setTimeout(r, 0));
     ok(registry.get('fav-bar').children.length === 200, 'imported favorites keep the total count cap');
