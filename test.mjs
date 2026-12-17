@@ -175,6 +175,19 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   const bmpName = 'C'.repeat(61);
   ok(L.truncateFavName(bmpName) === 'C'.repeat(60), 'BMP-only name still truncates at 60 units');
   ok(L.truncateFavName('短い名前') === '短い名前', 'short name is unchanged');
+  // JSON エスケープ経由などで入る孤立サロゲートは、先頭・中間でも落とす。
+  const leadLowName = '\uDC00abc';
+  ok(L.truncateFavName(leadLowName) === 'abc', 'leading lone low surrogate is dropped');
+  const mixedName = 'ab\uD800cd\uDC00ef';
+  ok(L.truncateFavName(mixedName) === 'abcdef', 'interior lone surrogates are dropped');
+  const pairName = 'ab😀cd';
+  ok(L.truncateFavName(pairName) === pairName && pairName.isWellFormed(), 'valid surrogate pair is preserved');
+  ok(L.truncateFavName(splitName) === 'A'.repeat(59), 'trailing split high surrogate remains dropped');
+  const malformedName = '\uDC00ab\uD800cd\uDC00';
+  const malformedViaPreset = L.parsePreset(JSON.stringify({ v: 1, name: malformedName, params: p })).name;
+  const malformedViaFavList = L.parseFavList(JSON.stringify([{ name: malformedName, params: p }]))[0].name;
+  ok(malformedViaPreset === 'abcd' && malformedViaPreset.isWellFormed(), 'parsePreset returns a well-formed favorite name');
+  ok(malformedViaFavList === 'abcd' && malformedViaFavList.isWellFormed(), 'parseFavList returns a well-formed favorite name');
 }
 
 // share link round-trip
