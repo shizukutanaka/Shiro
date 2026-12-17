@@ -89,13 +89,18 @@ const ShiroLib = (() => {
   // ファイルのバイト数は文字数より多くなる（UTF-8 では最大4バイト/字）ため、
   // 読み込み前の File.size 検査では文字数上限の3倍までを正当な範囲とする。
   const FAV_IMPORT_MAX_BYTES = FAV_IMPORT_MAX_LENGTH * 3;
-  // お気に入り名の上限は 60 UTF-16 コードユニット。素の slice で切ると
-  // サロゲートペアを分断しうる（末尾が孤立上位サロゲートで化ける）ため、
-  // 分断した最後の1ユニットは落として59字にする。上限自体は変えない。
+  // お気に入り名の上限は 60 UTF-16 コードユニット。切り捨てでペアを
+  // 分断するほか、JSON エスケープ経由では先頭・中間にも対にならない
+  // サロゲートが入りうる。壊れた文字列を保存・書き出しへ流さないため、
+  // 対にならないユニットは落とす。正常なペアと上限自体は変えない。
   function truncateFavName(name) {
     const s = String(name || '').slice(0, 60);
-    const c = s.charCodeAt(s.length - 1);
-    return c >= 0xd800 && c <= 0xdbff ? s.slice(0, -1) : s;
+    let out = '';
+    for (const ch of s) {
+      const c = ch.codePointAt(0);
+      if (c < 0xd800 || c > 0xdfff) out += ch;
+    }
+    return out;
   }
   function serializePreset(name, params) {
     return JSON.stringify({ v: 1, name: truncateFavName(name), params: clampParams(params) });
