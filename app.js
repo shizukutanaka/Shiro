@@ -1018,6 +1018,8 @@ if (typeof document !== 'undefined') (() => {
       inp.addEventListener('input', () => {
         const v = +inp.value;
         shaderBg.params[i] = v;
+        for (let j = 0; j < i; j++)
+          if (!Number.isFinite(state.shader.params[j])) state.shader.params[j] = defs[j].def;
         state.shader.params[i] = v;
         $('shp-out-' + i).textContent = v.toFixed(2);
         saveShaderState();

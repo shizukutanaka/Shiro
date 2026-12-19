@@ -813,6 +813,24 @@ const pngWithWorkPayload = payload => {
     ok(JSON.stringify(saved.params) === JSON.stringify([6, 0.2, 0.4]), 'stored shader params are clamped on boot');
   }
 
+  {
+    const first = boot();
+    const sel = first.registry.get('sel-shader');
+    sel.value = 'aurora';
+    sel.listeners.change[0]({ target: sel });
+    const rear = first.registry.get('shp-2');
+    rear.value = '0.9';
+    rear.listeners.input[0]();
+    const raw = first.store.get('shiro.shader.v1');
+    ok(raw && !raw.includes('null') && JSON.stringify(JSON.parse(raw).params) === JSON.stringify([3, 0.6, 0.9]),
+      'rear shader slider saves dense defaults before it');
+    const second = boot(Object.fromEntries(first.store));
+    ok(Math.abs(+second.registry.get('shp-0').value - 3) < 1e-6
+      && Math.abs(+second.registry.get('shp-1').value - 0.6) < 1e-6
+      && Math.abs(+second.registry.get('shp-2').value - 0.9) < 1e-6,
+      'reboot keeps untouched shader params at defaults');
+  }
+
   // preset が見つからない保存値では [min,max] が存在しないため、params は保持しない。
   // 1e999 は JSON.parse で Infinity になるため、JSON.stringify では作れない入力を文字列で用意する。
   {
