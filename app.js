@@ -782,6 +782,7 @@ if (typeof document !== 'undefined') (() => {
   const FKEY = 'shiro.favs.v1';
   // 背景シェーダーの保存キー（AQUA 由来の背景設定。お気に入りの params とは独立）
   const SKEY = 'shiro.shader.v1';
+  const SHADER_SAVE_ERROR = 'シェーダー設定を保存できませんでした（ブラウザの保存機能が無効になっているか、保存容量が不足している可能性があります）';
 
   const state = {
     params: L.defaultParams(),
@@ -806,7 +807,6 @@ if (typeof document !== 'undefined') (() => {
       if (shared) {
         state.params = shared.params;
         state.shader = shared.shader;
-        saveShaderState(); // 手動でシェーダーを選んだ場合と同じくブラウザへも残す
         sharedApplied = true;
       }
     }
@@ -836,7 +836,12 @@ if (typeof document !== 'undefined') (() => {
     return d;
   }
   function saveShaderState() {
-    try { localStorage.setItem(SKEY, JSON.stringify(state.shader)); } catch { /* 保存できなくても動作は続ける */ }
+    try { localStorage.setItem(SKEY, JSON.stringify(state.shader)); return true; }
+    catch {
+      // 保存できなくても動作は続ける
+      err(SHADER_SAVE_ERROR);
+      return false;
+    }
   }
 
   // ---------- backdrop / model source ----------
@@ -1404,9 +1409,10 @@ if (typeof document !== 'undefined') (() => {
       state.shader.params = []; // プリセットが変わったらパラメータは既定に戻す
       applyShaderPreset();
       syncShaderUI();
-      saveShaderState();
-      if (state.shader.id && !shaderBg) err('このブラウザは WebGL に未対応のため、シェーダー背景は使えません');
-      else if (state.shader.id) err('');
+      const shaderSaved = saveShaderState();
+      if (state.shader.id && !shaderBg)
+        err('このブラウザは WebGL に未対応のため、シェーダー背景は使えません' + (shaderSaved ? '' : '\n' + SHADER_SAVE_ERROR));
+      else if (state.shader.id && shaderSaved) err('');
     });
     $('shader-speed').addEventListener('input', e => {
       state.shader.speed = +e.target.value;
@@ -1433,11 +1439,10 @@ if (typeof document !== 'undefined') (() => {
       if (!work) return err('この画像には Shiro の作品情報が入っていません（Shiro の「PNG保存」で書き出した PNG を選んでください）');
       state.params = work.params;
       state.shader = work.shader;
-      saveShaderState();
       syncUI();
       applyShaderPreset();
       syncShaderUI();
-      err('');
+      if (saveShaderState()) err('');
     }).catch(() => err('作品PNGを読み込めませんでした（ファイルが壊れている可能性があります）'));
     e.target.value = '';
   });
@@ -1457,6 +1462,7 @@ if (typeof document !== 'undefined') (() => {
   });
   if (sharedFailed) err('共有リンクを読み込めませんでした（リンクが壊れている可能性があります）');
   if (sharedApplied) {
+    saveShaderState(); // 手動でシェーダーを選んだ場合と同じくブラウザへも残す
     $('shared-banner').style.display = '';
     try {
       if (typeof history !== 'undefined' && history.replaceState && typeof location !== 'undefined' && location.href)
