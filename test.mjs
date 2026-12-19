@@ -479,7 +479,7 @@ const pngWithWorkPayload = payload => {
         addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); },
         appendChild(c) { this.children.push(c); return c; },
         querySelector(sel) { return this._qs[sel] ||= makeEl('div'); },
-        getContext() { return makeCtx(); },
+        getContext(kind) { return opts.noWebGL && String(kind).startsWith('webgl') ? null : makeCtx(); },
         toDataURL() { return 'data:image/jpeg;base64,stub'; },
         // opts.pngBlob を渡すと toBlob がその Blob を返す（PNG書き出し経路の再現）
         toBlob(cb) { cb(opts.pngBlob !== undefined ? opts.pngBlob : null); },
@@ -852,6 +852,35 @@ const pngWithWorkPayload = payload => {
     }
   }
 
+  {
+    const { registry, store } = boot({}, { quota: 0 });
+    registry.get('sel-shader').listeners.change[0]({ target: { value: 'ripple' } });
+    ok(registry.get('err').textContent === 'シェーダー設定を保存できませんでした（ブラウザの保存機能が無効になっているか、保存容量が不足している可能性があります）', 'shader selection surfaces the save failure');
+    ok(!store.has('shiro.shader.v1'), 'failed shader selection save writes nothing');
+    ok(registry.get('sel-shader').value === 'ripple', 'failed shader selection save keeps the transient selection');
+  }
+
+  {
+    const { registry } = boot({}, { quota: 0, noWebGL: true });
+    registry.get('sel-shader').listeners.change[0]({ target: { value: 'ripple' } });
+    const shown = registry.get('err').textContent;
+    ok(shown.includes('WebGL に未対応') && shown.includes('シェーダー設定を保存できませんでした'), 'webgl unsupported and shader save failure are both shown');
+  }
+
+  {
+    const { registry, store } = boot();
+    registry.get('sel-shader').listeners.change[0]({ target: { value: 'ripple' } });
+    ok(store.has('shiro.shader.v1') && JSON.parse(store.get('shiro.shader.v1')).id === 'ripple', 'shader selection persists when storage works');
+    ok(registry.get('err').textContent === '', 'successful shader save shows no error');
+  }
+
+  {
+    const hash = '#' + L.encodeShareLink(L.defaultParams(), { id: 'ripple', paletteIdx: 2, params: [20, 2, 3], speed: 1.5 });
+    const { registry, store } = boot({}, { hash, quota: 0 });
+    ok(registry.get('err').textContent.includes('シェーダー設定を保存できませんでした'), 'share boot surfaces the shader save failure');
+    ok(registry.get('sel-shader').value === 'ripple' && !store.has('shiro.shader.v1'), 'failed share shader save keeps only the transient selection');
+  }
+
   // 壊れた共有リンク: エラーは出すが、通常起動して描画できる
   {
     const { registry, raf } = boot({}, { hash: '#s=!!!broken' });
@@ -893,6 +922,17 @@ const pngWithWorkPayload = payload => {
     await open(new Uint8Array(PNG_1X1));
     ok(registry.get('err').textContent.includes('作品情報が入っていません'), 'plain png explains it has no work');
     ok(Math.abs(+registry.get('sl-height').value - 0.23) < 1e-9, 'plain png leaves the current work alone');
+  }
+
+  {
+    const { registry, store } = boot({}, { quota: 0 });
+    const png = L.embedWorkInPng(new Uint8Array(PNG_1X1), L.defaultParams(), { id: 'aurora', paletteIdx: 1, params: [], speed: 1 });
+    registry.get('work-file').listeners.change[0]({
+      target: { files: [{ arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) }], value: 'x' },
+    });
+    await new Promise(r => setTimeout(r, 0));
+    ok(registry.get('err').textContent.includes('シェーダー設定を保存できませんでした'), 'work png import surfaces the shader save failure');
+    ok(registry.get('sel-shader').value === 'aurora' && !store.has('shiro.shader.v1'), 'failed work png shader save keeps only the transient selection');
   }
 
   // 作品PNGを開く前のサイズ検査: 巨大なファイルは arrayBuffer で読み込む
