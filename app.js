@@ -793,7 +793,7 @@ if (typeof document !== 'undefined') (() => {
   // 壊れた共有リンクはエラー表示だけして通常起動する（起動自体は止めない）。
   // シェーダー UI の構築はこの後ろで行われるため、ここで state を差し替えれば
   // パラメーター・シェーダーとも UI へ自然に反映される。
-  let sharedApplied = false, sharedFailed = false;
+  let sharedApplied = false, sharedFailed = false, sharedShaderSaved = true;
   try {
     const h = typeof location !== 'undefined' ? location.hash : '';
     if (h && h.length > 1) {
@@ -801,6 +801,7 @@ if (typeof document !== 'undefined') (() => {
       if (shared) {
         state.params = shared.params;
         state.shader = shared.shader;
+        sharedShaderSaved = saveShaderState(); // 手動でシェーダーを選んだ場合と同じくブラウザへも残す
         sharedApplied = true;
       }
     }
@@ -1431,10 +1432,11 @@ if (typeof document !== 'undefined') (() => {
       if (!work) return err('この画像には Shiro の作品情報が入っていません（Shiro の「PNG保存」で書き出した PNG を選んでください）');
       state.params = work.params;
       state.shader = work.shader;
+      const shaderSaved = saveShaderState();
       syncUI();
       applyShaderPreset();
       syncShaderUI();
-      if (saveShaderState()) err('');
+      if (shaderSaved) err(''); else err(SHADER_SAVE_ERROR);
     }).catch(() => err('作品PNGを読み込めませんでした（ファイルが壊れている可能性があります）'));
     e.target.value = '';
   });
@@ -1454,7 +1456,7 @@ if (typeof document !== 'undefined') (() => {
   });
   if (sharedFailed) err('共有リンクを読み込めませんでした（リンクが壊れている可能性があります）');
   if (sharedApplied) {
-    saveShaderState(); // 手動でシェーダーを選んだ場合と同じくブラウザへも残す
+    if (!sharedShaderSaved) err(SHADER_SAVE_ERROR);
     $('shared-banner').style.display = '';
     try {
       if (typeof history !== 'undefined' && history.replaceState && typeof location !== 'undefined' && location.href)
