@@ -30,6 +30,25 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   const d = L.clampParams(null);
   for (const k of L.NUM_KEYS) ok(d[k] >= 0 && d[k] <= 1, `default ${k} in range`);
   for (const k of L.NUM_KEYS) ok(d[k] === L.defaultParams()[k], `default ${k} matches`);
+  const defaults = L.defaultParams();
+  const badNumerics = [null, false, true, '', ' ', [], [0.7], {}];
+  for (const v of badNumerics)
+    ok(L.clampParams({ height: v }).height === defaults.height, `non-numeric height ${JSON.stringify(v)} falls back to default`);
+  for (const v of badNumerics)
+    ok(L.clampParams({ seed: v }).seed === defaults.seed, `non-numeric seed ${JSON.stringify(v)} falls back to default`);
+  ok(L.clampParams({ height: 0.7 }).height === 0.7, 'numeric height remains accepted');
+  ok(L.clampParams({ height: '0.7' }).height === 0.7, 'numeric-string height remains accepted');
+  ok(L.clampParams({ height: 0 }).height === 0, 'zero height remains accepted');
+  ok(L.clampParams({ height: '0' }).height === 0, 'zero numeric-string height remains accepted');
+  ok(L.clampParams({ seed: 0 }).seed === 0, 'zero seed remains accepted');
+  ok(L.clampParams({ seed: '3.7' }).seed === 3, 'numeric-string seed remains accepted');
+  ok(L.clampParams({ height: NaN }).height === defaults.height, 'NaN height still falls back to default');
+  ok(L.clampParams({ height: Infinity }).height === defaults.height, 'infinite height still falls back to default');
+  const heightNullPayload = JSON.stringify({ v: 1, name: '', params: { height: null } });
+  const heightNullShare = L.decodeShareLink('#s=' + Buffer.from(heightNullPayload, 'utf8').toString('base64url'));
+  ok(heightNullShare.params.height === defaults.height, 'shared null height falls back to default');
+  const heightNullFav = L.parseFavList(JSON.stringify([{ name: 'null-height', params: { height: null } }]))[0];
+  ok(heightNullFav.params.height === defaults.height, 'favorite null height falls back to default');
 }
 
 // randomParams
@@ -216,6 +235,19 @@ const throws = (fn, name) => { try { fn(); fail++; console.error('FAIL:', name);
   ok(dec.shader.paletteIdx === 0 && dec.shader.speed === 3 && dec.shader.playing === true, 'share crafted shader scalars clamped');
   ok(dec.shader.params[0] === 3.0 && dec.shader.params[1] === 1.0, 'share crafted shader params clamped to preset range');
   ok(dec.shader.params[2] === 0.55, 'share non-numeric shader param falls back to default');
+  const badShaderNumerics = [null, false, true, '', ' ', [], [1.5], {}];
+  for (const v of badShaderNumerics) {
+    ok(L.clampShaderState({ id: 'aurora', params: [v] }).params[0] === 3, `non-numeric shader param ${JSON.stringify(v)} falls back to default`);
+    const crafted = JSON.stringify({ v: 1, name: '', params: p, shader: { id: 'aurora', params: [v] } });
+    const decoded = L.decodeShareLink('#s=' + Buffer.from(crafted, 'utf8').toString('base64url'));
+    ok(decoded.shader.params[0] === 3, `shared non-numeric shader param ${JSON.stringify(v)} falls back to default`);
+  }
+  ok(L.clampShaderState({ id: 'aurora', params: [1.5] }).params[0] === 1.5, 'numeric shader param remains accepted');
+  ok(L.clampShaderState({ id: 'aurora', params: ['1.5'] }).params[0] === 1.5, 'numeric-string shader param remains accepted');
+  ok(L.clampShaderState({ id: 'aurora', params: [0] }).params[0] === 1, 'zero shader param remains a value and clamps to range');
+  ok(L.clampShaderState({ id: 'aurora', params: ['0'] }).params[0] === 1, 'zero numeric-string shader param remains a value and clamps to range');
+  ok(L.clampShaderState({ id: 'aurora', params: [NaN] }).params[0] === 3, 'NaN shader param still falls back to default');
+  ok(L.clampShaderState({ id: 'aurora', params: [Infinity] }).params[0] === 3, 'infinite shader param still falls back to default');
   const decBogus = L.decodeShareLink('#s=' + Buffer.from(JSON.stringify({ v: 1, name: '', params: p, shader: { id: 'bogus' } }), 'utf8').toString('base64url'));
   ok(decBogus.shader.id === '', 'share unknown shader id dropped');
   // シェーダーは装飾なので、認識できない形は未知の id と同じく既定へ落とす

@@ -47,16 +47,22 @@ const ShiroLib = (() => {
     };
   }
 
+  function numericInput(v) {
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string' && v.trim() !== '') return Number(v);
+    return NaN;
+  }
+
   function clampParams(p) {
     const d = defaultParams(), o = {};
     for (const k of NUM_KEYS) {
-      const v = p ? Number(p[k]) : NaN;
+      const v = p ? numericInput(p[k]) : NaN;
       o[k] = clamp01(Number.isFinite(v) ? v : d[k]);
     }
     o.anim = ANIMS.includes(p && p.anim) ? p.anim : d.anim;
     o.bgFit = FITS.includes(p && p.bgFit) ? p.bgFit : d.bgFit;
     o.flip = !!(p && p.flip);
-    const sv = p ? +p.seed : NaN;
+    const sv = p ? numericInput(p.seed) : NaN;
     o.seed = (Number.isFinite(sv) ? Math.abs(Math.floor(sv)) : d.seed) >>> 0;
     return o;
   }
@@ -176,7 +182,7 @@ const ShiroLib = (() => {
     if (Array.isArray(o.params)) {
       const defs = parseShaderParams(preset.code);
       d.params = o.params.slice(0, defs.length).map((v, i) => {
-        const n = +v;
+        const n = numericInput(v);
         return Number.isFinite(n) ? Math.min(defs[i].max, Math.max(defs[i].min, n)) : defs[i].def;
       });
     }
