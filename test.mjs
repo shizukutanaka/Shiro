@@ -309,6 +309,26 @@ const pngWithWorkPayload = payload => {
   throws(() => L.embedWorkInPng(new Uint8Array(Buffer.from('nope')), p, shader), 'embedding into non-png rejected');
   const bad = Buffer.from(out); const at = bad.indexOf('shiro\0s=', 0, 'latin1') + 8; bad[at] = 0x21;
   throws(() => L.extractWorkFromPng(new Uint8Array(bad)), 'corrupt work payload rejected');
+  // CRC もペイロードの境界: 1文字変わっても base64url と JSON としては
+  // valid なまま意味だけ変わる mutation（ここでは height のキーが Height に
+  // 化けて身長が既定へ落ちる）を、チェックサム不一致として拒否する。
+  {
+    const mp = L.defaultParams(); mp.height = 0.23; mp.seed = 42;
+    const msh = { id: 'aurora', paletteIdx: 2, params: [2.5, 1.1, 0.7], playing: false, speed: 2 };
+    const semanticBad = Buffer.from(L.embedWorkInPng(new Uint8Array(PNG_1X1), mp, msh));
+    const payloadStart = semanticBad.indexOf('shiro\0s=', 0, 'latin1') + 8;
+    semanticBad[payloadStart + 37] = 'i'.charCodeAt(0); // height -> Height になる既知の1文字 mutation
+    const mutatedText = pngChunkList(semanticBad).find(c => c.type === 'tEXt').data.toString('latin1').slice(6);
+    ok(L.decodeShareLink(mutatedText).params.height === 0.5, 'semantic payload mutation still decodes as valid json');
+    let semanticErr = null;
+    try { L.extractWorkFromPng(new Uint8Array(semanticBad)); } catch (e) { semanticErr = e; }
+    ok(semanticErr && semanticErr.message === 'corrupt work png chunk', 'crc-mismatched semantic payload mutation rejected');
+    const crcBad = Buffer.from(pngWithWorkPayload('s=' + Buffer.from(JSON.stringify({ v: 1, name: '', params: mp }), 'utf8').toString('base64url')));
+    const tpos = crcBad.indexOf('tEXt', 0, 'latin1');
+    const tlen = crcBad.readUInt32BE(tpos - 4);
+    crcBad[tpos + 4 + tlen] ^= 1;
+    throws(() => L.extractWorkFromPng(new Uint8Array(crcBad)), 'work payload with a corrupted crc rejected');
+  }
   const crafted = Buffer.from(L.embedWorkInPng(new Uint8Array(PNG_1X1), { ...p, height: 9 }, { id: 'bogus' }));
   const dec = L.extractWorkFromPng(new Uint8Array(crafted));
   ok(dec.params.height === 1 && dec.shader.id === '', 'work png payload clamped like share links');

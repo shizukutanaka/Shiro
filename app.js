@@ -353,6 +353,10 @@ const ShiroLib = (() => {
       // ペイロードが共有リンクの上限（decodeShareLink が弾く長さ）を超える場合は、
       // 文字列を組み立てる前に弾く（巨大な tEXt チャンクで固まらないため）。
       if (c.len - head.length > SHARE_FRAGMENT_MAX_LENGTH) throw new Error('share link too long');
+      const crcAt = c.start + c.len;
+      const storedCrc = ((png[crcAt] << 24) | (png[crcAt + 1] << 16) | (png[crcAt + 2] << 8) | png[crcAt + 3]) >>> 0;
+      if (storedCrc !== crc32(png.subarray ? png.subarray(c.at + 4, crcAt) : png.slice(c.at + 4, crcAt)))
+        throw new Error('corrupt work png chunk');
       let text = '';
       for (let i = c.start + head.length; i < c.start + c.len; i++) text += String.fromCharCode(png[i]);
       const work = decodeShareLink(text);
